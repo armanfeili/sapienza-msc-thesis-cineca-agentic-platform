@@ -4,16 +4,17 @@ A production-ready, enterprise-grade **Agentic AI Platform** built with FastAPI 
 
 **[Live Demo](https://armanfeili.github.io/sapienza-msc-thesis-cineca-agentic-platform/)** — See the Agent Chat UI in action
 
-📄 **[Thesis (PDF)](thesis/main/sapthesis-doc.pdf)** — Full master's thesis document
-📊 **[Presentation (PDF)](thesis/sapthesis/Presentation/Presentation.pdf)** — Defence presentation slides
+📄 **[Master's Thesis (PDF)](thesis/main/Feili_Arman_2101835_Master_Thesis.pdf)** — Full MSc thesis document (tagged as `v1.0-msc-thesis`)  
+📊 **[Defense Presentation (PDF)](thesis/Presentation/Feili_Arman_2101835_Thesis_Presentation.pdf)** — MSc defence slides  
+🔬 **[Research SOTA & Paper Proposal](docs/research/SOTA_AND_PAPER_PROPOSAL.md)** — 2024–2026 SOTA comparison & `CAP-Guard` empirical evaluation  
+🛡️ **[CAP-SecBench Results](benchmarks/results/security_benchmark_report.md)** — Reproducible 72-case security & latency ablation benchmark
 
-[![CI](https://github.com/ILP-Thesis-2025/Cineca-Agentic-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/ILP-Thesis-2025/Cineca-Agentic-Platform/actions/workflows/ci.yml)
+[![CI](https://github.com/armanfeili/sapienza-msc-thesis-cineca-agentic-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/armanfeili/sapienza-msc-thesis-cineca-agentic-platform/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688.svg)](https://fastapi.tiangolo.com)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-3000%2B-brightgreen.svg)](#testing-strategy)
-[![API Endpoints](https://img.shields.io/badge/endpoints-76-blue.svg)](#api-endpoints)
-[![MCP Tools](https://img.shields.io/badge/MCP_tools-34-orange.svg)](#mcp-tools--tooling-ecosystem)
+[![Security](https://img.shields.io/badge/CAP--Guard-AST%20Multi--Tenant-purple.svg)](src/security/cypher_ast.py)
+[![Benchmark](https://img.shields.io/badge/CAP--SecBench-100%25%20Defense%20%7C%200.44ms-brightgreen.svg)](benchmarks/results/security_benchmark_report.md)
 [![Demo](https://img.shields.io/badge/demo-live-brightgreen.svg)](https://armanfeili.github.io/sapienza-msc-thesis-cineca-agentic-platform/)
 
 ---
