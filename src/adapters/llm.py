@@ -752,6 +752,71 @@ class LLMAdapter:
         _PROCESS_TABLE.pop(name, None)
         return {"ok": True}
 
+    def complete(
+        self,
+        prompt: str,
+        *,
+        system_prompt: str | None = None,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        """
+        Execute a chat completion against the configured LLM provider.
+
+        Supports:
+          - Local Ollama (`LLM_PROVIDER=ollama`, via `OLLAMA_BASE_URL`)
+          - Cloud OpenAI / GPT (`LLM_PROVIDER=openai`, via `OPENAI_BASE_URL` + `OPENAI_API_KEY`)
+        """
+        provider = (os.getenv("LLM_PROVIDER") or getattr(settings, "LLM_PROVIDER", "ollama") or "ollama").lower()
+        chosen_model = (
+            model
+            or self.model
+            or os.getenv("DEFAULT_MODEL_NAME")
+            or getattr(settings, "DEFAULT_MODEL_NAME", None)
+            or ("gpt-4o-mini" if provider == "openai" else "qwen2.5:1.5b")
+        )
+        temp = 0.0 if temperature is None else float(temperature)
+        max_tok = int(max_tokens or self.max_tokens or 512)
+        timeout = float(timeout_seconds or os.getenv("OLLAMA_TIMEOUT_SECS", "120"))
+
+        messages: list[dict[str, str]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        if provider == "openai":
+            base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            api_key = os.getenv("OPENAI_API_KEY") or getattr(settings, "OPENAI_API_KEY", None) or ""
+            if not api_key:
+                raise RuntimeError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        else:
+            base_url = (
+                os.getenv("OLLAMA_BASE_URL")
+                or getattr(settings, "OLLAMA_BASE_URL", None)
+                or "http://localhost:11434/v1"
+            ).rstrip("/")
+            headers = {"Content-Type": "application/json"}
+
+        payload = {
+            "model": chosen_model,
+            "messages": messages,
+            "temperature": temp,
+            "max_tokens": max_tok,
+        }
+        resp = httpx.post(f"{base_url}/chat/completions", headers=headers, json=payload, timeout=timeout)
+        resp.raise_for_status()
+        data = resp.json()
+        content = data["choices"][0]["message"]["content"]
+        return {
+            "content": content,
+            "model": data.get("model", chosen_model),
+            "provider": provider,
+            "usage": data.get("usage", {}),
+        }
+
     def health(self) -> dict:
         out = {}
         for name, entry in list(_PROCESS_TABLE.items()):

@@ -116,13 +116,22 @@ async function getToken(role: TokenRole, forceRefresh = false): Promise<string> 
 // GET: Fetch both admin and user tokens
 export async function GET() {
   try {
-    // Check if Auth0 is configured
+    // Support local RS256 dev tokens when Auth0 cloud domain is not configured
     const domain = process.env.AUTH0_DOMAIN
     if (!domain) {
+      const localAdmin = process.env.AUTH0_ADMIN_TOKEN
+      const localUser = process.env.AUTH0_USER_TOKEN
+      if (localAdmin || localUser) {
+        return NextResponse.json({
+          hasTokens: true,
+          admin: localAdmin || localUser,
+          user: localUser || localAdmin,
+        })
+      }
       return NextResponse.json(
-        { 
-          error: 'Auth0 is not configured. Please set AUTH0_* variables in .env.local',
-          hasTokens: false 
+        {
+          error: 'Auth0 is not configured. Please set AUTH0_* variables or local AUTH0_ADMIN_TOKEN/AUTH0_USER_TOKEN.',
+          hasTokens: false
         },
         { status: 503 }
       )
@@ -165,6 +174,19 @@ export async function POST(request: NextRequest) {
       )
     }
     
+    if (!process.env.AUTH0_DOMAIN) {
+      const localToken = role === 'admin'
+        ? (process.env.AUTH0_ADMIN_TOKEN || process.env.AUTH0_USER_TOKEN)
+        : (process.env.AUTH0_USER_TOKEN || process.env.AUTH0_ADMIN_TOKEN)
+      if (localToken) {
+        return NextResponse.json({
+          success: true,
+          role,
+          token: localToken,
+        })
+      }
+    }
+
     const token = await getToken(role, forceRefresh)
     
     return NextResponse.json({

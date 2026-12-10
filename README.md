@@ -9,6 +9,7 @@
 [![CAP-SecBench](https://img.shields.io/badge/CAP--SecBench-100%25%20Defense%20%7C%200.44ms-brightgreen.svg)](benchmarks/results/security_benchmark_report.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+* **[Final Paper Master Guide](PAPER_MASTER_GUIDE.md)** — Complete all-in-one reference (SOTA, live Ollama+Memgraph results, benchmarks & LaTeX guide)
 * **[Paper Draft (LaTeX)](paper/main.tex)** & **[2024–2026 SOTA Survey & Proposal](docs/research/SOTA_AND_PAPER_PROPOSAL.md)**
 * **[CAP-SecBench Results](benchmarks/results/security_benchmark_report.md)** & **[Dual-Tenant Semantic Isolation Proof](benchmarks/results/semantic_isolation_report.md)**
 * **[MSc Thesis PDF](thesis/main/Feili_Arman_2101835_Master_Thesis.pdf)** (`v1.0-msc-thesis` tag) & **[Defense Slides](thesis/Presentation/Feili_Arman_2101835_Thesis_Presentation.pdf)**

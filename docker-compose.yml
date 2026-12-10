@@ -290,11 +290,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '8'
-          memory: 10G
+          cpus: '${OLLAMA_CPU_LIMIT:-2}'
+          memory: '${OLLAMA_MEM_LIMIT:-4G}'
         reservations:
-          cpus: '4'
-          memory: 7G
+          cpus: '${OLLAMA_CPU_RESERVATION:-1}'
+          memory: '${OLLAMA_MEM_RESERVATION:-1G}'
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 10s
@@ -360,6 +360,8 @@ services:
       - AUTH0_ADMIN_PASSWORD=${AUTH0_ADMIN_PASSWORD}
       - AUTH0_USER_USERNAME=${AUTH0_USER_USERNAME}
       - AUTH0_USER_PASSWORD=${AUTH0_USER_PASSWORD}
+      - AUTH0_ADMIN_TOKEN=${AUTH0_ADMIN_TOKEN}
+      - AUTH0_USER_TOKEN=${AUTH0_USER_TOKEN}
     restart: unless-stopped
     networks:
       - app-net

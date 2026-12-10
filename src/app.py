@@ -172,9 +172,12 @@ def create_app() -> FastAPI:
 
     app.add_middleware(SecurityHeadersMiddleware)
 
+    _cors_origins = _split_csv(settings.CORS_ALLOWED_ORIGINS)
+    _cors_wildcard = "*" in _cors_origins
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=_split_csv(settings.CORS_ALLOWED_ORIGINS),
+        allow_origins=[] if _cors_wildcard else _cors_origins,
+        allow_origin_regex=r"https?://.*" if _cors_wildcard else None,
         allow_methods=_split_csv(settings.CORS_ALLOWED_METHODS),
         # Allow all request headers to avoid preflight failures (e.g., idempotency-key)
         allow_headers=["*"],
