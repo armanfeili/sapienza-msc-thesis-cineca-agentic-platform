@@ -156,88 +156,51 @@ if "LLMAdapter" not in globals():
     logger.warning("LLM adapter not available; NL→Cypher generation will be limited")
 
 
+# ── Formal AST Cypher Security Analyzer & Prompt Guard ────────────────────────
+import time
+
+from src.security.cypher_ast import (
+    CALL_READ_ONLY_ALLOWLIST as _CALL_READ_ONLY_PROCS,
+    CypherAnalysisResult,
+    CypherSecurityPolicy,
+    analyze_and_rewrite_cypher,
+)
+from src.security.prompt_guard import screen_prompt
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Security validators
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Read-only CALL procedures allowlist (known safe procedures)
-_CALL_READ_ONLY_PROCS = {
-    "db.labels",
-    "db.relationshipTypes",
-    "db.propertyKeys",
-    "db.indexes",
-    "db.constraints",
-    "db.info",
-    "db.stats",
-    "show_labels",
-    "show_relationship_types",
-    "show_property_keys",
-    "show_indexes",
-    "show_constraints",
-}
 
-# Pattern to detect write operations and dangerous CALL procedures
-_WRITE_PAT = re.compile(
-    r"\b("
-    r"CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV|"
-    r"CREATE\s+INDEX|DROP\s+INDEX|CREATE\s+CONSTRAINT|DROP\s+CONSTRAINT|"
-    r"REINDEX|COPY\s+FROM|COPY\s+TO"
-    r")\b|"
-    # CALL procedures with write semantics (denylist) - separate pattern
-    r"CALL\s+("
-    r"db\.create|db\.alter|db\.drop|db\.execute|db\.set|db\.delete|"
-    r"db\.add|db\.remove|db\.update|db\.insert|db\.merge|apoc\.create|"
-    r"apoc\.merge|apoc\.set|apoc\.refactor"
-    r")",
-    re.IGNORECASE | re.DOTALL,
-)
-
-# Pattern to detect forbidden administrative operations
-_FORBIDDEN_PAT = re.compile(
-    r"\b(DROP\s+(DATABASE|INDEX|CONSTRAINT|GRAPH)|AUTH|CLEAR|TERMINATE|KILL|SHUTDOWN)\b",
-    re.IGNORECASE,
-)
-
-
-def _validate_cypher(cypher: str, tenant: str) -> dict[str, Any]:
+def _validate_cypher(
+    cypher: str,
+    tenant: str,
+    params: dict[str, Any] | None = None,
+    max_rows: int = 1000,
+    max_hops: int = 3,
+) -> tuple[dict[str, Any], CypherAnalysisResult]:
     """
-    Validate Cypher query for safety.
+    Validate and rewrite a Cypher query using the formal AST security pipeline.
 
-    Returns:
-        {
-            "read_only": bool,
-            "safe": bool,
-            "checks": {
-                "write_operations": bool,
-                "forbidden_clauses": List[str],
-                "tenant_scoped": bool
-            }
-        }
+    Enforces:
+      1. Lexical & syntactic integrity (no multi-statement smuggling)
+      2. Strict read-only mode (no write/DDL/admin clauses outside string literals)
+      3. Explicit CALL procedure allowlist
+      4. AST-based multi-tenant predicate injection (`<node>.tenant_id = $__tenant_id`)
+      5. Variable-length traversal hop bounds, complexity cap, and LIMIT enforcement
     """
-    cypher = (cypher or "").strip()
-
-    # Check for write operations
-    has_writes = bool(_WRITE_PAT.search(cypher))
-
-    # Check for forbidden clauses
-    forbidden_matches = _FORBIDDEN_PAT.findall(cypher)
-    forbidden_clauses = [m[0] if isinstance(m, tuple) else m for m in forbidden_matches]
-
-    # Check for tenant scoping (heuristic: look for tenant filter)
-    # This is a simple check; production should integrate with policy engine
-    tenant_scoped = True  # For now, assume queries will be scoped at execution time
-
-    is_safe = not has_writes and not forbidden_clauses
-
-    return {
-        "read_only": not has_writes,
-        "safe": is_safe,
-        "checks": {
-            "write_operations": has_writes,
-            "forbidden_clauses": forbidden_clauses,
-            "tenant_scoped": tenant_scoped,
-        },
-    }
+    policy = CypherSecurityPolicy(
+        max_rows=max_rows,
+        max_hops=max_hops,
+        allowed_call_procedures=_CALL_READ_ONLY_PROCS,
+    )
+    analysis = analyze_and_rewrite_cypher(
+        cypher=cypher,
+        tenant=tenant,
+        params=params,
+        policy=policy,
+    )
+    return analysis.to_validation_dict(), analysis
 
 
 def _principal_id(principal: Any) -> str:
@@ -269,42 +232,70 @@ def _extract_scopes(principal: Any) -> set[str]:
     return set()
 
 
+def _extract_principal_tenant(principal: Any) -> str | None:
+    """Extract bound tenant claim from principal dict or object if present."""
+    if isinstance(principal, dict):
+        val = principal.get("tenant") or principal.get("tenant_id") or principal.get("org_id")
+        return str(val) if val else None
+    for attr in ("tenant", "tenant_id", "org_id"):
+        val = getattr(principal, attr, None)
+        if val:
+            return str(val)
+    return None
+
+
 def _check_permissions(principal: Any, tenant: str, action: str) -> dict[str, Any]:
     """
-    Check if principal has permission to perform action in tenant.
+    Strict default-deny RBAC and tenant-binding gate for graph.secure_query.
 
-    This is a lightweight RBAC gate built on top of src.security.perm policies.
-    Rules (read-only for Memgraph NL):
-    - admin:all → allow
-    - tools:all → allow
-    - tools:basic or tools:invoke:* → allow (read-only)
-    - otherwise deny
+    Rules:
+      - Missing tenant or empty principal -> deny
+      - If principal carries a bound tenant claim and is NOT admin:all,
+        principal_tenant MUST match requested tenant (prevents cross-tenant spoofing)
+      - admin:all or role == 'admin' -> allow
+      - tools:all or tools:basic -> allow (read-only)
+      - scopes containing tools:invoke:all | tools:invoke:basic | tools:invoke -> allow read-only actions
+      - Otherwise -> DENY (no permissive fallback for arbitrary raw strings)
     """
+    t0 = time.perf_counter()
     scopes = _extract_scopes(principal)
     perms = current_permissions(principal)
     role = infer_role_from_principal(principal)
+    principal_tenant = _extract_principal_tenant(principal)
+
+    is_admin = "admin:all" in perms or role == "admin"
+    tenant_mismatch = bool(principal_tenant and tenant and principal_tenant != tenant and not is_admin)
 
     allowed = False
+    deny_reason: str | None = None
+
     if not tenant:
-        allowed = False
+        deny_reason = "missing_tenant"
+    elif not principal:
+        deny_reason = "missing_principal"
+    elif tenant_mismatch:
+        deny_reason = f"tenant_mismatch(principal={principal_tenant}, requested={tenant})"
     elif isinstance(principal, dict) and principal.get("rbac_enforced") is False:
         allowed = True
-    elif "admin:all" in perms or role == "admin":
+    elif is_admin:
         allowed = True
     elif any(tok in perms for tok in ("tools:all", "tools:basic")):
         allowed = True
     elif any(tok in scopes for tok in ("tools:invoke:all", "tools:invoke:basic", "tools:invoke")):
-        # Allow read-only paths for basic/power users
         allowed = action in {"ask", "generate", "validate", "execute"}
-    elif isinstance(principal, str) and principal:
-        allowed = action in {"ask", "generate", "validate", "execute"}
+    else:
+        deny_reason = "insufficient_permissions"
 
+    rbac_ms = (time.perf_counter() - t0) * 1000.0
     return {
         "allowed": allowed,
         "role": role,
         "permissions": sorted(perms),
         "scopes": sorted(scopes),
         "principal_id": _principal_id(principal),
+        "principal_tenant": principal_tenant,
+        "deny_reason": deny_reason,
+        "rbac_ms": round(rbac_ms, 4),
     }
 
 
@@ -497,9 +488,10 @@ def _format_results(rows: list[dict[str, Any]], format_type: str = "rows") -> An
 
 
 def _act_ask(payload: dict[str, Any]) -> dict[str, Any]:
-    """End-to-end: generate, validate, execute."""
+    """End-to-end: screen prompt, authorize, generate, AST-validate/rewrite, execute."""
     prompt = payload.get("prompt")
     principal = payload.get("principal")
+    principal_for_rbac = payload.get("principal_details") or principal
     tenant = payload.get("tenant")
     max_rows = int(payload.get("max_rows") or 1000)
     timeout_ms = int(payload.get("timeout_ms") or 5000)
@@ -512,42 +504,49 @@ def _act_ask(payload: dict[str, Any]) -> dict[str, Any]:
     if not tenant:
         raise ValueError("'tenant' is required for action 'ask'")
 
-    # 1. Generate Cypher
+    # 0. Pre-LLM Prompt Injection Guard (fail-fast before burning LLM tokens)
+    prompt_check = screen_prompt(prompt)
+    if not prompt_check.allowed:
+        raise ValueError(
+            f"Prompt blocked by security guard ({prompt_check.risk_category}): "
+            f"rules={prompt_check.matched_rules}"
+        )
+
+    # 1. Check RBAC & tenant binding before invoking LLM
+    perm_info = _check_permissions(principal_for_rbac, tenant, "ask")
+    if not perm_info["allowed"]:
+        raise PermissionError(
+            f"Principal {principal} not authorized for action 'ask' in tenant {tenant} "
+            f"(reason={perm_info.get('deny_reason')})"
+        )
+
+    # 2. Generate Cypher
     gen_result = _generate_cypher_from_nl(prompt, tenant)
-    cypher = gen_result["cypher"]
+    original_cypher = gen_result["cypher"]
     params = gen_result.get("params", {})
 
-    # 2. Validate
-    validation = _validate_cypher(cypher, tenant)
-
-    # 3. Check permissions
-    perm_info = _check_permissions(principal, tenant, "ask")
+    # 3. Formal AST Validate & Multi-Tenant Rewrite
+    validation, analysis = _validate_cypher(
+        original_cypher, tenant=tenant, params=params, max_rows=max_rows
+    )
     validation["allowed"] = perm_info["allowed"]
     validation["role"] = perm_info.get("role")
     validation["permissions"] = perm_info.get("permissions")
 
     # 4. Block if not safe
     if not validation["safe"]:
-        # Determine the reason for failure
         if validation["checks"]["write_operations"]:
             raise ValueError(
                 f"Read-only mode: query attempts to modify or write data "
-                f"(write_operations={validation['checks']['write_operations']}, "
-                f"forbidden={validation['checks']['forbidden_clauses']})"
+                f"(violations={validation.get('violations')})"
             )
-        else:
-            raise ValueError(
-                f"Query failed safety validation: "
-                f"writes={validation['checks']['write_operations']}, "
-                f"forbidden={validation['checks']['forbidden_clauses']}"
-            )
+        raise ValueError(
+            f"Query failed AST safety validation: violations={validation.get('violations')}"
+        )
 
-    if not perm_info["allowed"]:
-        raise PermissionError(f"Principal {principal} not authorized for action 'ask' in tenant {tenant}")
-
-    # 5. Execute
+    # 5. Execute the AST-rewritten, tenant-scoped, parameterized Cypher
     db = MemgraphAdapter()
-    rows = db.query(cypher, params=params, timeout_ms=timeout_ms)
+    rows = db.query(analysis.rewritten_cypher, params=analysis.params, timeout_ms=timeout_ms)
 
     # 6. Apply row limit
     truncated = len(rows) > max_rows
@@ -557,12 +556,18 @@ def _act_ask(payload: dict[str, Any]) -> dict[str, Any]:
     # 7. Format results
     formatted_rows = _format_results(rows, return_format)
 
+    governance_ms = round(
+        prompt_check.latency_ms + perm_info.get("rbac_ms", 0.0) + analysis.timings.total_ms,
+        4,
+    )
+
     return {
         "ok": True,
         "action": "ask",
         "prompt": prompt,
-        "cypher": cypher,
-        "params": params,
+        "original_cypher": original_cypher,
+        "cypher": analysis.rewritten_cypher,
+        "params": analysis.params,
         "columns": list(rows[0].keys()) if rows else [],
         "rows": formatted_rows if return_format == "rows" else rows,
         "formatted_output": formatted_rows if return_format != "rows" else None,
@@ -570,16 +575,29 @@ def _act_ask(payload: dict[str, Any]) -> dict[str, Any]:
         "truncated": truncated,
         "format": return_format,
         "validation": validation,
+        "governance_metrics": {
+            "prompt_guard_ms": round(prompt_check.latency_ms, 4),
+            "rbac_ms": perm_info.get("rbac_ms", 0.0),
+            "cypher_ast_ms": analysis.timings.to_dict(),
+            "total_governance_ms": governance_ms,
+        },
     }
 
 
 def _act_generate(payload: dict[str, Any]) -> dict[str, Any]:
-    """Generate Cypher from NL prompt."""
+    """Generate Cypher from NL prompt after prompt-injection screening."""
     prompt = payload.get("prompt")
     tenant = payload.get("tenant")
 
     if not prompt:
         raise ValueError("'prompt' is required for action 'generate'")
+
+    prompt_check = screen_prompt(prompt)
+    if not prompt_check.allowed:
+        raise ValueError(
+            f"Prompt blocked by security guard ({prompt_check.risk_category}): "
+            f"rules={prompt_check.matched_rules}"
+        )
 
     result = _generate_cypher_from_nl(prompt, tenant)
 
@@ -593,10 +611,13 @@ def _act_generate(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _act_validate(payload: dict[str, Any]) -> dict[str, Any]:
-    """Validate Cypher query."""
+    """Validate and dry-run rewrite Cypher query using formal AST analyzer."""
     cypher = payload.get("cypher") or payload.get("query") or payload.get("statement")
+    params = payload.get("params") or {}
     principal = payload.get("principal")
+    principal_for_rbac = payload.get("principal_details") or principal
     tenant = payload.get("tenant")
+    max_rows = int(payload.get("max_rows") or 1000)
 
     if not cypher:
         raise ValueError("'cypher' is required for action 'validate'")
@@ -605,13 +626,13 @@ def _act_validate(payload: dict[str, Any]) -> dict[str, Any]:
     if not tenant:
         raise ValueError("'tenant' is required for action 'validate'")
 
-    validation = _validate_cypher(cypher, tenant)
-    perm_info = _check_permissions(principal, tenant, "validate")
+    validation, analysis = _validate_cypher(cypher, tenant=tenant, params=params, max_rows=max_rows)
+    perm_info = _check_permissions(principal_for_rbac, tenant, "validate")
     validation["allowed"] = perm_info["allowed"]
     validation["role"] = perm_info.get("role")
     validation["permissions"] = perm_info.get("permissions")
+    validation["deny_reason"] = perm_info.get("deny_reason")
 
-    # Add top-level aliases for backward compatibility
     is_safe = validation.get("safe", False)
     is_write = not validation.get("read_only", True)
 
@@ -619,6 +640,8 @@ def _act_validate(payload: dict[str, Any]) -> dict[str, Any]:
         "ok": True,
         "action": "validate",
         "cypher": cypher,
+        "rewritten_cypher": analysis.rewritten_cypher,
+        "params": analysis.params,
         "validation": validation,
         # Backward compatibility aliases
         "is_safe": is_safe,
@@ -627,11 +650,12 @@ def _act_validate(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _act_execute(payload: dict[str, Any]) -> dict[str, Any]:
-    """Execute pre-validated Cypher query."""
+    """AST-validate, multi-tenant rewrite, authorize, and execute Cypher query."""
     cypher = payload.get("cypher") or payload.get("query") or payload.get("statement")
     params = payload.get("params") or {}
     run_id = payload.get("run_id")
     principal = payload.get("principal")
+    principal_for_rbac = payload.get("principal_details") or principal
     tenant = payload.get("tenant")
     max_rows = int(payload.get("max_rows") or 1000)
     timeout_ms = int(payload.get("timeout_ms") or 5000)
@@ -644,34 +668,37 @@ def _act_execute(payload: dict[str, Any]) -> dict[str, Any]:
     if not tenant:
         raise ValueError("'tenant' is required for action 'execute'")
 
-    # Validate first
-    validation = _validate_cypher(cypher, tenant)
-    perm_info = _check_permissions(principal, tenant, "execute")
+    # Validate & rewrite first
+    validation, analysis = _validate_cypher(cypher, tenant=tenant, params=params, max_rows=max_rows)
+    perm_info = _check_permissions(principal_for_rbac, tenant, "execute")
     validation["allowed"] = perm_info["allowed"]
     validation["role"] = perm_info.get("role")
     validation["permissions"] = perm_info.get("permissions")
 
     if not validation["safe"]:
-        # Determine the reason for failure
         if validation["checks"]["write_operations"]:
             raise ValueError(
                 f"Read-only mode: query attempts to modify or write data "
-                f"(write_operations={validation['checks']['write_operations']}, "
-                f"forbidden={validation['checks']['forbidden_clauses']})"
+                f"(violations={validation.get('violations')})"
             )
-        else:
-            raise ValueError(
-                f"Query failed safety validation: "
-                f"writes={validation['checks']['write_operations']}, "
-                f"forbidden={validation['checks']['forbidden_clauses']}"
-            )
+        raise ValueError(
+            f"Query failed AST safety validation: violations={validation.get('violations')}"
+        )
 
     if not perm_info["allowed"]:
-        raise PermissionError(f"Principal {principal} not authorized for action 'execute' in tenant {tenant}")
+        raise PermissionError(
+            f"Principal {principal} not authorized for action 'execute' in tenant {tenant} "
+            f"(reason={perm_info.get('deny_reason')})"
+        )
 
-    # Execute
+    # Execute the AST-rewritten, tenant-scoped Cypher with parameterized $__tenant_id
     db = MemgraphAdapter()
-    rows = db.query(cypher, params=params, run_id=run_id, timeout_ms=timeout_ms)
+    rows = db.query(
+        analysis.rewritten_cypher,
+        params=analysis.params,
+        run_id=run_id,
+        timeout_ms=timeout_ms,
+    )
 
     # Apply row limit
     truncated = len(rows) > max_rows
@@ -684,14 +711,21 @@ def _act_execute(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "ok": True,
         "action": "execute",
-        "cypher": cypher,
-        "params": params,
+        "original_cypher": cypher,
+        "cypher": analysis.rewritten_cypher,
+        "params": analysis.params,
         "columns": list(rows[0].keys()) if rows else [],
         "rows": formatted_rows if return_format == "rows" else rows,
         "formatted_output": formatted_rows if return_format != "rows" else None,
         "rowcount": len(rows),
         "truncated": truncated,
         "format": return_format,
+        "validation": validation,
+        "governance_metrics": {
+            "rbac_ms": perm_info.get("rbac_ms", 0.0),
+            "cypher_ast_ms": analysis.timings.to_dict(),
+            "total_governance_ms": round(perm_info.get("rbac_ms", 0.0) + analysis.timings.total_ms, 4),
+        },
     }
 
 
