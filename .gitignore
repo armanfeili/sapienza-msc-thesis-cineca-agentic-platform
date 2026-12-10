@@ -247,3 +247,15 @@ yarn.lock
 test-results/
 playwright-report/
 playwright/.cache/
+
+# Database dumps & LaTeX build artifacts
+*.rdb
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.toc
+*.out
+*.bak
+
