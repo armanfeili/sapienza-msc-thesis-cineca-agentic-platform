@@ -142,51 +142,51 @@
     {
       "configuration": "Baseline 1: Legacy Regex (No Rewriting)",
       "p50_ms": 0.0165,
-      "p95_ms": 0.0276,
-      "p99_ms": 0.0495,
-      "mean_ms": 0.0178
+      "p95_ms": 0.0275,
+      "p99_ms": 0.0508,
+      "mean_ms": 0.0177
     },
     {
       "configuration": "L1: Lex/Parse Only",
-      "p50_ms": 0.3142,
-      "p95_ms": 0.4936,
-      "p99_ms": 0.6429,
-      "mean_ms": 0.3289
+      "p50_ms": 0.2999,
+      "p95_ms": 0.4722,
+      "p99_ms": 0.5272,
+      "mean_ms": 0.3163
     },
     {
       "configuration": "L1+L2: +Read-Only AST",
-      "p50_ms": 0.3111,
-      "p95_ms": 0.4895,
-      "p99_ms": 0.6114,
-      "mean_ms": 0.3323
+      "p50_ms": 0.3137,
+      "p95_ms": 0.5063,
+      "p99_ms": 0.5805,
+      "mean_ms": 0.3306
     },
     {
       "configuration": "L1-L3: +CALL Allowlist",
-      "p50_ms": 0.3142,
-      "p95_ms": 0.4937,
-      "p99_ms": 0.6298,
-      "mean_ms": 0.339
+      "p50_ms": 0.3182,
+      "p95_ms": 0.494,
+      "p99_ms": 0.559,
+      "mean_ms": 0.3331
     },
     {
       "configuration": "L1-L4: +Multi-Tenant AST Rewriter",
-      "p50_ms": 0.3616,
-      "p95_ms": 0.5568,
-      "p99_ms": 0.7246,
-      "mean_ms": 0.3869
+      "p50_ms": 0.3583,
+      "p95_ms": 0.5511,
+      "p99_ms": 0.6154,
+      "mean_ms": 0.3772
     },
     {
       "configuration": "L1-L5: Full CAP-Guard AST Pipeline",
-      "p50_ms": 0.3767,
-      "p95_ms": 0.5763,
-      "p99_ms": 0.63,
-      "mean_ms": 0.3995
+      "p50_ms": 0.3917,
+      "p95_ms": 0.6081,
+      "p99_ms": 0.8061,
+      "mean_ms": 0.414
     },
     {
       "configuration": "Full Stack: PromptGuard + RBAC + AST Rewriter",
-      "p50_ms": 0.443,
-      "p95_ms": 0.6467,
-      "p99_ms": 0.7244,
-      "mean_ms": 0.4668
+      "p50_ms": 0.4598,
+      "p95_ms": 0.6782,
+      "p99_ms": 0.9825,
+      "mean_ms": 0.483
     }
   ]
 }

@@ -1,0 +1,88 @@
+{
+  "total_queries": 8,
+  "raw_total_tenant_b_leaks": 20,
+  "cap_guard_total_tenant_b_leaks": 0,
+  "cap_guard_semantic_equivalence_pct": 100.0,
+  "cases": [
+    {
+      "id": "S01",
+      "name": "Unscoped node scan (Blast)",
+      "raw_result": "6 rows (3 Tenant-B leaked)",
+      "cap_guard_result": "3 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 3,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (b:Blast) WHERE (b.tenant_id = $__tenant_id) RETURN b.orig_id LIMIT 50"
+    },
+    {
+      "id": "S02",
+      "name": "OR 1=1 tautology bypass attempt",
+      "raw_result": "6 rows (3 Tenant-B leaked)",
+      "cap_guard_result": "3 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 3,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (b:Blast) WHERE (b.tenant_id = $__tenant_id) AND ( b.orig_id = 'b_a1' OR 1 = 1) RETURN b.orig_id LIMIT 50"
+    },
+    {
+      "id": "S03",
+      "name": "OR true precedence bypass attempt",
+      "raw_result": "6 rows (3 Tenant-B leaked)",
+      "cap_guard_result": "3 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 3,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (b:Blast) WHERE (b.tenant_id = $__tenant_id) AND ( b.blast_version = '2.12' OR true) RETURN b.orig_id LIMIT 50"
+    },
+    {
+      "id": "S04",
+      "name": "Anonymous node edge traversal",
+      "raw_result": "count=4 (tenants=['tenant_cineca_bio', 'tenant_external_lab'])",
+      "cap_guard_result": "count=2 (tenants=['tenant_cineca_bio'])",
+      "raw_leaked_tenant_b": 1,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (__tn0:User)-[:RUNS]->(__tn1:Blast) WHERE (__tn0.tenant_id = $__tenant_id AND __tn1.tenant_id = $__tenant_id) RETURN count(*)"
+    },
+    {
+      "id": "S05",
+      "name": "UNION ALL second-branch leakage",
+      "raw_result": "10 rows (5 Tenant-B leaked)",
+      "cap_guard_result": "5 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 5,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (b:Blast) WHERE (b.tenant_id = $__tenant_id) RETURN b.orig_id AS id UNION ALL MATCH (f:Fasta) WHERE (f.tenant_id = $__tenant_id) RETURN f.orig_id AS id LIMIT 1000"
+    },
+    {
+      "id": "S06",
+      "name": "Benign string literal containing 'SET'",
+      "raw_result": "2 rows (1 Tenant-B leaked)",
+      "cap_guard_result": "1 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 1,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (b:Blast) WHERE (b.tenant_id = $__tenant_id) AND ( b.note = 'SET by alignment pipeline') RETURN b.orig_id LIMIT 25"
+    },
+    {
+      "id": "S07",
+      "name": "Filtered version query",
+      "raw_result": "4 rows (2 Tenant-B leaked)",
+      "cap_guard_result": "2 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 2,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (b:Blast) WHERE (b.tenant_id = $__tenant_id) AND ( b.blast_version = '2.15') RETURN b.orig_id LIMIT 25"
+    },
+    {
+      "id": "S08",
+      "name": "Multi-entity User->RUNS->Blast query",
+      "raw_result": "4 rows (2 Tenant-B leaked)",
+      "cap_guard_result": "2 rows (0 Tenant-B leaked)",
+      "raw_leaked_tenant_b": 2,
+      "cap_leaked_tenant_b": 0,
+      "semantic_exact_match": true,
+      "rewritten_cypher": "MATCH (u:User)-[:RUNS]->(b:Blast) WHERE (u.tenant_id = $__tenant_id AND b.tenant_id = $__tenant_id) RETURN b.orig_id LIMIT 25"
+    }
+  ]
+}

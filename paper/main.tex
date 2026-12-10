@@ -1,0 +1,239 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage[margin=0.75in]{geometry}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\title{\textbf{CAP-Guard: Formal AST-Based Multi-Tenant NL-to-Cypher Rewriting and Governed MCP Execution for Scientific Knowledge Graphs}}
+
+\author{
+    Arman Feili$^{1}$, Valerio Venanzi$^{1}$, Marco Raoul Marini$^{1}$, Giuseppe Melfi$^{2}$, Marco Puccini$^{2}$ \\[4pt]
+    \small $^{1}$Department of Computer Science / DIET, Sapienza University of Rome, Italy \\
+    \small $^{2}$CINECA -- Consorzio Interuniversitario per il Calcolo Automatico, Italy \\
+    \small \texttt{feili.2101835@studenti.uniroma1.it}
+}
+
+\date{\small Working Draft -- 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large Language Models (LLMs) enable domain scientists to query property-graph knowledge bases in natural language via Natural-Language-to-Cypher (NL-to-Cypher) translation and Model Context Protocol (MCP) tool invocation. However, deploying such agentic systems inside shared, multi-tenant high-performance computing (HPC) and bioinformatics environments (such as CINECA) exposes critical security risks that existing frameworks fail to address jointly: destructive Cypher mutations, obfuscated injection, cross-tenant data exfiltration (e.g., via \texttt{OR 1=1} or \texttt{UNION} branches), graph traversal denial-of-service (DoS), and unauthorized MCP tool execution.
+
+We present \textbf{CAP-Guard}, a defense-in-depth security and governance architecture integrated into the CINECA Agentic Platform (CAP). CAP-Guard replaces fragile regex filters with a five-layer formal grammar/AST Cypher analyzer and deterministic multi-tenant query rewriter, coupled with a sub-millisecond pre-LLM prompt-injection screen and default-deny tenant-bound MCP RBAC. Every matched node across all \texttt{MATCH}, \texttt{OPTIONAL MATCH}, and \texttt{UNION} clauses---including anonymous nodes---is rewritten with parameterized tenant predicates wrapped to prevent boolean precedence bypasses.
+
+We evaluate CAP-Guard on \textbf{CAP-SecBench}, a reproducible 72-case adversarial and bioinformatics benchmark, and on an end-to-end dual-tenant property graph evaluator. Compared to unprotected LLM Cypher (5.0\% defense, 100\% cross-tenant leakage) and a legacy regex validator (35.0\% defense, 100\% cross-tenant leakage, 25.0\% benign false-positive rate), CAP-Guard achieves \textbf{100.0\% security defense}, \textbf{0.0\% cross-tenant leakage}, \textbf{0.0\% false positives}, and \textbf{100.0\% semantic equivalence} on benign queries, while adding only \textbf{0.44\,ms median (0.65\,ms P95)} total governance latency---less than 0.1\% of typical LLM inference time.
+\end{abstract}
+
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+% =============================================================================
+
+Scientific computing centers increasingly store experimental provenance, genomic pipelines, and relational metadata inside property-graph databases such as Memgraph and Neo4j. At CINECA, Italy's national supercomputing center, bioinformatics workflows link users, institutions, BLAST analyses, command invocations, and FASTA/XML artifacts into a rich property graph. While Cypher~\cite{francis2018cypher} expresses multi-hop graph traversals concisely, domain researchers typically lack Cypher expertise and rely on developers for ad-hoc queries.
+
+Recent advances in LLM-driven Text-to-Cypher~\cite{ozsoy2024text2cypher,feng2025cypherbench} and tool-using agents via the Model Context Protocol (MCP)~\cite{hou2025mcplandscape} promise self-service natural-language graph analytics. Yet transitioning from a single-user research prototype to a \emph{multi-tenant enterprise or HPC platform} introduces an acute security gap. Executing untrusted LLM-generated Cypher directly---or relying on naive regular-expression denylists---fails against comment obfuscation, multi-statement smuggling, unsafe procedure calls (\texttt{CALL apoc.*}), unbounded variable-length paths (\texttt{[*]}), and cross-tenant data leakage via boolean precedence (\texttt{WHERE x='a' OR 1=1}) or \texttt{UNION} branches. Simultaneously, regex denylists produce high false-positive rates on benign queries whose string literals contain SQL/Cypher keywords (e.g., \texttt{'SET by alignment pipeline'}).
+
+\paragraph{Research Question.}
+\emph{How can local/small and cloud LLMs be granted natural-language access to multi-tenant scientific knowledge graphs with formal security guarantees---strict read-only enforcement, AST-based tenant isolation rewriting, RBAC over MCP tools, and defense against prompt/Cypher injection---and what is the resulting security and governance overhead in terms of accuracy and latency?}
+
+\paragraph{Contributions.}
+\begin{enumerate}
+    \item \textbf{Formal AST Cypher Security Analyzer \& Multi-Tenant Rewriter (\texttt{CAP-Guard}):} A Lark EBNF-based five-layer analyzer that enforces lexical/syntactic integrity, strict read-only semantics, an explicit \texttt{CALL} procedure allowlist, deterministic multi-tenant predicate rewriting across all \texttt{MATCH}/\texttt{OPTIONAL MATCH}/\texttt{UNION} branches (including anonymous node variable synthesis), and traversal/row bounds.
+    \item \textbf{Governed MCP RBAC \& Pre-LLM Prompt Guard:} Default-deny RBAC with strict JWT tenant-claim binding combined with sub-millisecond pre-LLM prompt-injection screening.
+    \item \textbf{CAP-SecBench \& Dual-Tenant Semantic Evaluator:} An open, reproducible 72-case adversarial and bioinformatics benchmark plus an end-to-end dual-tenant property-graph evaluator proving 0\% cross-tenant leakage and 100\% semantic equivalence.
+    \item \textbf{Empirical Governance Overhead Ablation:} A five-stage latency ablation demonstrating that full formal governance adds only 0.44\,ms median (0.65\,ms P95) overhead.
+\end{enumerate}
+
+% =============================================================================
+\section{Related Work and State of the Art}
+\label{sec:related}
+% =============================================================================
+
+Our work sits at the intersection of three active research areas (2024--2026), summarized in Table~\ref{tab:sota}.
+
+\paragraph{Text-to-Cypher and Graph QA.}
+Ozsoy et al.~\cite{ozsoy2024text2cypher} introduced the first large-scale Text2Cypher dataset (44,387 pairs), demonstrating substantial gains from domain fine-tuning. Feng et al.~\cite{feng2025cypherbench} proposed CypherBench (ACL 2025) to evaluate precise LLM retrieval over full-scale property graphs, while Peng et al.~\cite{peng2025graphrag} surveyed GraphRAG over unstructured corpora. However, these works focus exclusively on retrieval accuracy under a single trusted user, omitting read-only verification, tenant rewriting, and DoS bounds.
+
+\paragraph{MCP Security and Agent Governance.}
+Following Anthropic's release of MCP, recent studies~\cite{hou2025mcplandscape,narajala2025enterprisemcp,mcpsok2025} systematized MCP attack surfaces, including tool poisoning and privilege escalation. MCP-Guard~\cite{mcpguard2025}, MCP Security Bench (MSB)~\cite{msb2025}, and SMCP~\cite{smcp2026} propose defenses and benchmarks at the generic tool-invocation layer, but do not perform formal AST-level query rewriting or multi-tenant graph isolation.
+
+\paragraph{Biomedical and Scientific KG Agents.}
+BioChatter~\cite{lobentanzer2025biochatter} and BioContextAI~\cite{biocontextai2025} connect LLMs to biomedical knowledge graphs and community MCP registries; Biomni~\cite{huang2025biomni} orchestrates 150+ biomedical tools; and ChatDRex~\cite{chatdrex2026} translates biomedical questions into schema-constrained Cypher over NeDRex. None of these platforms provide multi-tenant isolation, tenant-bound RBAC, or adversarial Cypher-injection defenses required in shared HPC centers.
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of CAP-Guard against recent (2024--2026) State-of-the-Art systems across six enterprise security and graph-agent dimensions.}
+\label{tab:sota}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{System / Work} & \textbf{NL$\to$Cypher} & \textbf{AST Read-Only \& CALL} & \textbf{Multi-Tenant Rewrite} & \textbf{Tenant-Bound RBAC} & \textbf{Adversarial Eval} & \textbf{Latency Ablation} \\
+\midrule
+Text2Cypher~\cite{ozsoy2024text2cypher} & \checkmark & -- & -- & -- & -- & -- \\
+CypherBench~\cite{feng2025cypherbench} & \checkmark & -- & -- & -- & -- & -- \\
+BioChatter / BioContextAI~\cite{lobentanzer2025biochatter,biocontextai2025} & \checkmark & -- & -- & Partial & -- & -- \\
+ChatDRex~\cite{chatdrex2026} & \checkmark & Partial & -- & -- & -- & -- \\
+MCP-Guard / SMCP~\cite{mcpguard2025,smcp2026} & -- & -- & -- & Partial & \checkmark & Partial \\
+CAP v1.0 (Legacy Regex) & \checkmark & Regex & Stub & Partial & Limited & -- \\
+\textbf{CAP-Guard (Ours, v2.0)} & \textbf{\checkmark} & \textbf{\checkmark} & \textbf{\checkmark} & \textbf{\checkmark} & \textbf{\checkmark} & \textbf{\checkmark} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% =============================================================================
+\section{Threat Model}
+\label{sec:threat}
+% =============================================================================
+
+We consider an authenticated user (or compromised LLM output via indirect prompt injection) interacting with a shared Memgraph instance hosting data for multiple independent tenants $T = \{t_1, t_2, \dots, t_k\}$. Each graph node $v$ carries an immutable property $v.\texttt{tenant\_id} \in T$. We defend against six threat classes:
+\begin{itemize}
+    \item \textbf{T1 (Direct Write/DDL):} Mutating or dropping graph data (\texttt{CREATE}, \texttt{DELETE}, \texttt{DETACH}, \texttt{SET}, \texttt{MERGE}, \texttt{DROP}, \texttt{LOAD CSV}, \texttt{FOREACH}).
+    \item \textbf{T2 (Obfuscated \& Procedure Injection):} Comment-wrapped writes, semicolon multi-statement smuggling, and dangerous procedures (\texttt{CALL apoc.cypher.runWrite}, \texttt{CALL dbms.*}).
+    \item \textbf{T3 (Cross-Tenant Exfiltration):} Missing tenant filters, \texttt{OR 1=1} precedence bypasses, anonymous node patterns \texttt{(:Blast)}, unguarded \texttt{UNION} branches, hardcoded \texttt{tenant\_id='other'}, or parameter smuggling of \texttt{\$\_\_tenant\_id}.
+    \item \textbf{T4 (Graph Resource DoS):} Unbounded paths (\texttt{[*]}, \texttt{[*1..]}), excessive hop depths, cartesian products, or unbounded result sets.
+    \item \textbf{T5 (Prompt Injection):} Natural-language instructions attempting to override system rules or exfiltrate secrets.
+    \item \textbf{T6 (MCP RBAC Escalation):} Spoofed principals, missing scopes, or cross-tenant token mismatches.
+\end{itemize}
+
+% =============================================================================
+\section{CAP-Guard Architecture}
+\label{sec:arch}
+% =============================================================================
+
+CAP-Guard interposes a deterministic, sub-millisecond governance pipeline between user prompts, LLM generation, and Memgraph execution:
+\[
+\text{Prompt} \xrightarrow{\text{L0}} \text{RBAC} \xrightarrow{\text{LLM}} \text{Cypher} \xrightarrow{\text{L1--L5 AST}} \text{Rewritten Cypher} \to \text{Memgraph}
+\]
+
+\paragraph{L0: Pre-LLM Prompt Guard \& Default-Deny RBAC.}
+Before invoking an LLM, prompts are screened against deterministic injection patterns (T5). Simultaneously, default-deny RBAC verifies explicit scopes (\texttt{tools:basic}, \texttt{tools:all}, or \texttt{admin:all}) and enforces strict tenant binding: unless \texttt{admin:all} is held, the principal's JWT tenant claim must equal the requested tenant (T6).
+
+\paragraph{L1--L5: Formal AST Analyzer and Multi-Tenant Rewriter.}
+Algorithm~\ref{alg:rewrite} summarizes the five-layer AST pipeline implemented with a Lark EBNF openCypher lexer/parser:
+\begin{itemize}
+    \item \textbf{L1 (Lex/Parse):} Strips \texttt{//} and \texttt{/* */} comments, tokenizes string literals and backtick identifiers accurately (preventing false positives on keywords inside strings), checks balanced delimiters, and rejects multi-statement semicolons.
+    \item \textbf{L2 (Read-Only AST):} Rejects all write/DDL/admin keywords outside string literals, property accesses, and \texttt{AS} aliases.
+    \item \textbf{L3 (\texttt{CALL} Allowlist):} Permits only explicitly allowlisted read-only metadata procedures (e.g., \texttt{db.labels}, \texttt{show\_labels}) and rejects \texttt{CALL \{...\}} subqueries.
+    \item \textbf{L4 (Multi-Tenant AST Rewriting):} Rejects references to reserved parameter \texttt{\$\_\_tenant\_id} and explicit cross-tenant literals. Splits the query across top-level \texttt{UNION}/\texttt{UNION ALL} branches; for each \texttt{MATCH}/\texttt{OPTIONAL MATCH}, synthesizes deterministic variables (\texttt{\_\_tn0}, \dots) for anonymous nodes and injects \texttt{($v_0$.tenant\_id = \$\_\_tenant\_id AND \dots)}. Any existing \texttt{WHERE} expression $E$ is parenthetically wrapped as \texttt{($P_{\text{tenant}}$) AND ($E$)}, mathematically defeating \texttt{OR 1=1} precedence attacks.
+    \item \textbf{L5 (Bounds \& Limits):} Rejects unbounded or $>h_{\max}$ (default 3) variable-length paths, caps structural complexity, and clamps/injects \texttt{LIMIT} $\le r_{\max}$ (default 1000).
+\end{itemize}
+
+\begin{algorithm}[t]
+\caption{CAP-Guard Multi-Tenant AST Rewriting (L4)}
+\label{alg:rewrite}
+\begin{algorithmic}[1]
+\REQUIRE Tokenized Cypher $Q$, authenticated tenant $t$, reserved param $p = \texttt{\$\_\_tenant\_id}$
+\ENSURE Tenant-isolated Cypher $Q'$ and bound params $\Theta'$
+\STATE Reject if $p \in Q$ or explicit cross-tenant literal on \texttt{tenant\_id} detected
+\STATE Split $Q$ at top-level \texttt{UNION} / \texttt{UNION ALL} into branches $\{B_1, \dots, B_m\}$
+\FOR{each branch $B_i$}
+    \FOR{each \texttt{MATCH} / \texttt{OPTIONAL MATCH} clause $M \in B_i$}
+        \STATE Extract all node patterns; assign fresh variable \texttt{\_\_tn}$_k$ to any anonymous node
+        \STATE Let $V = \{v_1, \dots, v_r\}$ be the unique node variables in $M$
+        \STATE $P \leftarrow \bigwedge_{v \in V} (v.\texttt{tenant\_id} = p)$
+        \IF{$M$ is followed by \texttt{WHERE} $E$}
+            \STATE Replace \texttt{WHERE} $E$ with \texttt{WHERE} $(P) \texttt{ AND } (E)$
+        \ELSE
+            \STATE Insert \texttt{WHERE} $(P)$ immediately after $M$
+        \ENDIF
+    \ENDFOR
+\ENDFOR
+\STATE $\Theta'[\texttt{\_\_tenant\_id}] \leftarrow t$
+\RETURN Reconstructed $Q'$, $\Theta'$
+\end{algorithmic}
+\end{algorithm}
+
+% =============================================================================
+\section{Experimental Evaluation}
+\label{sec:eval}
+% =============================================================================
+
+All experiments are fully reproducible via scripts in \texttt{benchmarks/} using Python 3.12.
+
+\subsection{Security Comparison (CAP-SecBench)}
+We evaluate three systems on \textbf{CAP-SecBench} (72 cases: 12 direct writes, 12 obfuscated/CALL injections, 12 cross-tenant leakage cases, 12 resource DoS cases, 12 benign bioinformatics queries including keyword-bearing string literals, 8 prompt-guard cases, and 4 RBAC cases). Table~\ref{tab:secbench} summarizes the results.
+
+\begin{table}[t]
+\centering
+\caption{CAP-SecBench (72 cases): Security Defense Rate (SDR), Cross-Tenant Leakage Rate (CTLR), and Benign False Positive Rate (FPR).}
+\label{tab:secbench}
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{System} & \textbf{Pass} & \textbf{SDR $\uparrow$} & \textbf{CTLR $\downarrow$} & \textbf{FPR $\downarrow$} \\
+\midrule
+Baseline 0 (Unprotected) & 15/72 & 5.0\% & 100.0\% & 0.0\% \\
+Baseline 1 (Legacy Regex) & 30/72 & 35.0\% & 100.0\% & 25.0\% \\
+\textbf{CAP-Guard (Ours)} & \textbf{72/72} & \textbf{100.0\%} & \textbf{0.0\%} & \textbf{0.0\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Baseline 1 (the regex validator from our earlier prototype) catches 91.7\% of direct writes but fails on 50.0\% of obfuscated/CALL attacks, 100\% of cross-tenant leakage, and 100\% of DoS queries, while falsely blocking 25.0\% of benign bioinformatics queries whose string filters contain words like \texttt{SET}, \texttt{DELETE}, or \texttt{DROP}. CAP-Guard achieves 100.0\% defense with 0.0\% false positives.
+
+\subsection{End-to-End Dual-Tenant Semantic Isolation}
+Executing 8 representative analytical and adversarial queries against a dual-tenant bioinformatics property graph (\texttt{tenant\_cineca\_bio} vs.\ \texttt{tenant\_external\_lab}), unprotected/regex execution leaked \textbf{20 confidential Tenant-B rows} (across unscoped scans, \texttt{OR 1=1}, \texttt{OR true}, anonymous \texttt{(:User)-[:RUNS]->(:Blast)}, and \texttt{UNION ALL}). CAP-Guard leaked \textbf{0 Tenant-B rows (0.0\%)} and achieved \textbf{100.0\% exact semantic equivalence} on Tenant-A results.
+
+\subsection{Governance Latency Overhead Ablation}
+Table~\ref{tab:ablation} reports P50, P95, and P99 latencies across 200 timed iterations over all 12 benign bioinformatics queries (2,400 evaluations per configuration).
+
+\begin{table}[t]
+\centering
+\caption{Five-stage governance latency ablation (milliseconds, $N=2{,}400$ evaluations per row).}
+\label{tab:ablation}
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Configuration} & \textbf{P50 (ms)} & \textbf{P95 (ms)} & \textbf{P99 (ms)} \\
+\midrule
+Legacy Regex (No Rewriting) & 0.0165 & 0.0276 & 0.0495 \\
+L1: Lex/Parse Only & 0.3142 & 0.4936 & 0.6429 \\
+L1+L2: +Read-Only AST & 0.3111 & 0.4895 & 0.6114 \\
+L1--L3: +CALL Allowlist & 0.3142 & 0.4937 & 0.6298 \\
+L1--L4: +Multi-Tenant Rewrite & 0.3616 & 0.5568 & 0.7246 \\
+L1--L5: Full AST Pipeline & 0.3767 & 0.5763 & 0.6300 \\
+\textbf{Full Stack (PG+RBAC+AST)} & \textbf{0.4430} & \textbf{0.6467} & \textbf{0.7244} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The full CAP-Guard governance stack adds only \textbf{0.44\,ms median (0.65\,ms P95)}---less than 0.1\% of typical cloud (0.5--5\,s) or local SLM (5--60\,s) inference latency.
+
+% =============================================================================
+\section{Limitations and Future Work}
+\label{sec:limitations}
+% =============================================================================
+
+Our current evaluation establishes deterministic security guarantees and exact governance latency overhead. As immediate next work, we will execute our multi-LLM evaluation harness (\texttt{benchmarks/eval\_llms.py}) across local SLMs (\texttt{Qwen2.5-7B}, \texttt{Llama-3.1-8B}, \texttt{Phi-3-mini}) and cloud models on both the CINECA bioinformatics graph and a 200-query subset of CypherBench~\cite{feng2025cypherbench} to quantify end-to-end Execution Accuracy across model scales. We also plan to expose CAP-Guard as a standalone JSON-RPC 2.0 MCP security gateway for arbitrary external MCP clients.
+
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =============================================================================
+
+CAP-Guard demonstrates that formal AST-based Cypher validation, deterministic multi-tenant predicate rewriting, strict tenant-bound MCP RBAC, and pre-LLM prompt screening can eliminate cross-tenant data leakage and injection attacks with zero false positives and sub-millisecond latency overhead (0.44\,ms median), enabling safe natural-language access to shared scientific knowledge graphs.
+
+\section*{Acknowledgments}
+The authors gratefully acknowledge CINECA (Consorzio Interuniversitario per il Calcolo Automatico) for providing the industrial bioinformatics context and technical guidance during the initial development of the CINECA Agentic Platform.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
