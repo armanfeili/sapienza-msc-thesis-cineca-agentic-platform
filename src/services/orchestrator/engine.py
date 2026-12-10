@@ -333,6 +333,28 @@ class Orchestrator(
             log.warning("orchestrator.registry_load_failed", error=str(e))
             pass
 
+        # Environment fallback: if DB provider registry is empty, register Ollama or OpenAI from env
+        if not llm_clients and LLMClient is not None:
+            env_provider = (os.getenv("LLM_PROVIDER") or (getattr(settings, "LLM_PROVIDER", "") if settings else "") or "").lower()
+            env_model = (
+                os.getenv("DEFAULT_MODEL_NAME")
+                or (getattr(settings, "DEFAULT_MODEL_NAME", None) if settings else None)
+                or ("gpt-4o-mini" if env_provider == "openai" else "qwen2.5:1.5b")
+            )
+            env_ollama_url = os.getenv("OLLAMA_BASE_URL") or (getattr(settings, "OLLAMA_BASE_URL", None) if settings else None)
+            env_openai_key = os.getenv("OPENAI_API_KEY") or (getattr(settings, "OPENAI_API_KEY", None) if settings else None)
+            if env_provider == "openai" and env_openai_key:
+                env_openai_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+                llm_clients[env_model] = LLMClient(model=env_model, api_key=env_openai_key, base_url=env_openai_url)
+                preferred_model = preferred_model or env_model
+                default_model = default_model or env_model
+                log.info("orchestrator.model_registered.env_fallback", provider="openai", model=env_model)
+            elif env_ollama_url:
+                llm_clients[env_model] = LLMClient(model=env_model, api_key=None, base_url=env_ollama_url)
+                preferred_model = preferred_model or env_model
+                default_model = default_model or env_model
+                log.info("orchestrator.model_registered.env_fallback", provider="ollama", model=env_model, base_url=env_ollama_url)
+
         # Read LLM execution configuration from settings
         llm_device = getattr(settings, "LLM_DEVICE", "cpu") if settings else "cpu"
         llm_max_tokens = getattr(settings, "LLM_MAX_TOKENS", 2048) if settings else 2048

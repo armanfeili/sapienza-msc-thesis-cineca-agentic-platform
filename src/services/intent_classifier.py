@@ -917,10 +917,12 @@ def classify_intent(
         return result
     
     # ─────────────────────────────────────────────────────────────────────────
-    # 6. Check CHAT patterns (exact matches)
+    # 6. Check GRAPH patterns before CHAT so greeting-prefixed queries
+    #    (e.g., "Hi, how many Blast nodes are there?") route to GRAPH mode
     # ─────────────────────────────────────────────────────────────────────────
+    graph_matches, graph_categories = _match_all_categories(text, GRAPH_PATTERNS_ALL)
     chat_matches, chat_categories = _match_all_categories(text, CHAT_PATTERNS_ALL)
-    if chat_matches:
+    if chat_matches and not graph_matches:
         result = IntentClassification(
             mode=IntentMode.CHAT.value,
             confidence=IntentConfidenceThresholds.PATTERN_EXACT,
@@ -933,9 +935,8 @@ def classify_intent(
         return result
     
     # ─────────────────────────────────────────────────────────────────────────
-    # 7. Check GRAPH patterns
+    # 7. Return GRAPH classification when graph patterns matched
     # ─────────────────────────────────────────────────────────────────────────
-    graph_matches, graph_categories = _match_all_categories(text, GRAPH_PATTERNS_ALL)
     if graph_matches:
         # If EXPLAIN-only with dangerous patterns, mark as safe graph
         if is_explain and dangerous_matches:
