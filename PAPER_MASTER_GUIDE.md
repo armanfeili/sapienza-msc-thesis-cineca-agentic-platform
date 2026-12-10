@@ -29,24 +29,30 @@ This single master document consolidates **every technical, architectural, bibli
 
 ---
 
-## 3. State-of-the-Art (SOTA) Comparison (2024–2026)
+## 3. Multi-Angle State-of-the-Art (SOTA) Comparison (2024–2026)
 
-### Complete Verified Literature Matrix
+> **Legend:** Dimensions where **`CAP-Guard`** is strictly stronger than surveyed SOTA systems are **bolded**. Where a SOTA work leads (e.g., public training dataset scale or domain tool count), this is explicitly noted for scientific rigor.
 
-| System / Paper | Year / Venue | NL→Cypher | AST Read-Only & `CALL` Allowlist | Multi-Tenant Query Rewrite | Tenant-Bound MCP RBAC | Adversarial Security Eval | Latency Ablation | Key Gap Addressed by `CAP-Guard` |
-|----------------|--------------|-----------|----------------------------------|----------------------------|-----------------------|---------------------------|------------------|----------------------------------|
-| **Text2Cypher** (Ozsoy et al., `arXiv:2412.10064`) | 2024 (arXiv) | Yes | No | No | No | No | No | Single-user translation benchmark; no safety, tenant isolation, or DoS bounds |
-| **CypherBench** (Feng et al., `ACL 2025`, `arXiv:2412.18702`) | 2025 (ACL) | Yes | No | No | No | No | No | Retrieval accuracy over modern KGs; no security or multi-tenancy |
-| **GraphRAG** (Peng et al., `arXiv:2501.00309`) | 2025 (arXiv) | No (RAG) | No | No | No | No | No | Unstructured retrieval rather than deterministic, governed Cypher execution |
-| **LangGraph / Neo4j `GraphCypherQAChain`** | 2024–2025 | Partial | No (None/Regex) | No | No | No | No | Library-level chains; assumes trusted single user; no governance middleware |
-| **BioChatter & BioContextAI** (Lobentanzer et al., *Nat. Biotech.* 2025; `bioRxiv:2025.07.21.665729`) | 2025 (Nat. Biotech) | Yes | No | No | Partial | No | No | Public biomedical KGs & MCP registry; no multi-tenant isolation or Cypher rewriting |
-| **Biomni** (Huang et al., 2025) & **ChatDRex** (*JMIR AI*, 2026) | 2025–2026 | Yes | Partial (Schema) | No | No | No | No | Single-tenant biomedical research assistants; no adversarial security or RBAC |
-| **MCP Security Landscape / Enterprise MCP** (Hou et al., `arXiv:2503.23278`; Narajala & Habler, `arXiv:2504.08623`) | 2025 (arXiv) | No | No | No | Conceptual | No | No | Threat taxonomies & patterns without formal graph-query implementation |
-| **MCP-Guard / MSB / SoK / SMCP** (`arXiv:2508.10991`, `2510.15994`, `2512.08290`, `2602.01129`) | 2025–2026 | No | No (Generic) | No | Partial | Yes (Tool-level) | Partial | Generic MCP payload filtering; no AST database query rewriting or tenant isolation |
-| **CAP v1.0 (MSc Thesis Baseline)** | 2026 (Sapienza) | Yes | Regex only | Stub (`True`) | Partial (string bypass) | Limited (30 prompts) | No (AST) | Regex bypassable, 25% benign FPR, no real Cypher tenant predicate injection |
-| **`CAP-Guard` (Ours, v2.0)** | **2026** | **Yes** | **Yes (Lark EBNF AST)** | **Yes (All `MATCH`+`UNION`+Anon)** | **Yes (Default-Deny)** | **Yes (72 cases + Live SLM)** | **Yes (5-Stage)** | **First end-to-end formal AST multi-tenant NL→Cypher + governed MCP stack** |
+### Table A: Architectural, Security & Operational Comparison vs. SOTA
+
+| Dimension / Angle | Text2Cypher (2024) | CypherBench (ACL 2025) | BioChatter / BioContextAI (Nat. Biotech 2025) | ChatDRex (JMIR AI 2026) | MCP-Guard / SMCP (2025–2026) | CAP v1.0 (MSc Thesis) | **`CAP-Guard` (Ours, v2.0)** |
+|-------------------|--------------------|------------------------|-----------------------------------------------|-------------------------|------------------------------|-----------------------|------------------------------|
+| **NL→Cypher Translation** | Yes (44k dataset) | Yes (KG benchmark) | Yes | Yes | No | Yes | **Yes (LLM-agnostic: Ollama + OpenAI)** |
+| **Formal AST Read-Only Enforcement** | No | No | No | Partial (Schema) | No | Regex only (bypassable) | **Yes — Lark EBNF AST (100% block rate)** |
+| **Explicit `CALL` Procedure Allowlist** | No | No | No | No | No | Defined but unused | **Yes — blocks `apoc.*`, `dbms.*`, `gds.*`, `CALL{}`** |
+| **Multi-Tenant AST Query Rewriting** | No | No | No | No | No | Stub (`tenant_scoped=True`) | **Yes — all `MATCH`/`OPTIONAL MATCH`/`UNION` + anon nodes** |
+| **`OR 1=1` / Precedence Bypass Defense** | No | No | No | No | No | No (100% leakage) | **Yes — parenthesized `($P_t) AND ($E)` (0.0% leakage)** |
+| **Graph DoS Bounds (`[*]`, Complexity, `LIMIT`)** | No | No | No | No | No | No (0% blocked) | **Yes — hop cap, complexity cap, auto `LIMIT` clamp** |
+| **Pre-LLM Prompt Injection Screening** | No | No | No | No | Partial | No (25% baseline) | **Yes — 0.017 ms fail-fast before burning LLM tokens** |
+| **Tenant-Bound MCP RBAC (Default-Deny)** | No | No | Partial | No | Partial | Partial (string bypass) | **Yes — RS256 JWT + `principal.tenant == tenant`** |
+| **Benign False Positive Rate (FPR)** | N/A | N/A | N/A | N/A | Not reported | 25.0% (regex on strings) | **0.0% (string-literal & alias aware)** |
+| **Measured Governance Latency Overhead** | N/A | N/A | N/A | N/A | Partial | Not measured | **0.44 ms P50 / 0.65 ms P95 (< 0.02% of local SLM)** |
+| **Offline / Privacy-Preserving Local SLM** | Optional | Optional | Optional | Cloud-focused | N/A | Broken/slow (5–20 min) | **Yes — Ollama `qwen2.5:1.5b` (8.2 s on 2 vCPUs)** |
+| **Dual-Workflow Durability & Observability** | No | No | No | No | No | Yes (Postgres+Redis+OTel) | **Yes (Postgres+Redis+SSE+Prometheus+Grafana)** |
+| *Where SOTA Currently Leads* | *44k training pairs* | *Large encyclopedic KGs* | *Public biomedical MCP registry* | *NeDRex biomedical algorithms* | *Tool-poisoning benchmarks* | *Baseline MSc prototype* | *Multi-model GPU & CypherBench eval planned* |
 
 All BibTeX entries are ready in [`paper/references.bib`](paper/references.bib) and [`docs/research/sota_references.bib`](docs/research/sota_references.bib).
+**Compiled Draft PDF:** [`paper/CAP_Guard_Paper_Draft.pdf`](paper/CAP_Guard_Paper_Draft.pdf).
 
 ---
 
