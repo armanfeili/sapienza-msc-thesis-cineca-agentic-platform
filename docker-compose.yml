@@ -70,25 +70,25 @@ services:
       SAFE_TOOLS: "${SAFE_TOOLS:-system.health,system.status,system.metrics,graph.schema,graph.search}"
       # Local model discovery (host directory mounted read-only as /models inside container)
       MODELS_DIR: "/models"
-      LLM_PROVIDER: "${LLM_PROVIDER:-local-llamacpp}"
+      LLM_PROVIDER: "${LLM_PROVIDER:-ollama}"
       OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://ollama:11434/v1}"
-      OLLAMA_TIMEOUT_SECS: "${OLLAMA_TIMEOUT_SECS:-180}"
-      LLM_WARMUP_TIMEOUT: "${LLM_WARMUP_TIMEOUT:-300}"
-      LLM_RUN_TIMEOUT_SECONDS: "${LLM_RUN_TIMEOUT_SECONDS:-1800}"
-      LLM_STEP_TIMEOUT_SECONDS: "${LLM_STEP_TIMEOUT_SECONDS:-1200}"
-      # Memgraph response builder LLM timeout (CPU needs longer than default 5s)
-      MEMGRAPH_BUILDER_LLM_TIMEOUT_MS: "${MEMGRAPH_BUILDER_LLM_TIMEOUT_MS:-180000}"
+      OLLAMA_TIMEOUT_SECS: "${OLLAMA_TIMEOUT_SECS:-120}"
+      LLM_WARMUP_TIMEOUT: "${LLM_WARMUP_TIMEOUT:-120}"
+      LLM_RUN_TIMEOUT_SECONDS: "${LLM_RUN_TIMEOUT_SECONDS:-180}"
+      LLM_STEP_TIMEOUT_SECONDS: "${LLM_STEP_TIMEOUT_SECONDS:-60}"
+      # Memgraph response builder LLM timeout
+      MEMGRAPH_BUILDER_LLM_TIMEOUT_MS: "${MEMGRAPH_BUILDER_LLM_TIMEOUT_MS:-60000}"
       MEMGRAPH_RESPONSE_MODE: "${MEMGRAPH_RESPONSE_MODE:-llm-best-effort}"
       # Default model configuration
       DEFAULT_MODEL_NAME: "${DEFAULT_MODEL_NAME:-phi3:mini}"
-      LLM_FALLBACK_MODE: "${LLM_FALLBACK_MODE:-never}"
+      LLM_FALLBACK_MODE: "${LLM_FALLBACK_MODE:-auto}"
       # Catalog caching configuration (optional)
       CATALOG_CACHE_TTL: "${CATALOG_CACHE_TTL:-3600}"
-      # Jobs configuration
+      # Jobs configuration (aligned with worker service)
       ALLOWED_JOB_TYPES: "demo,test,long-running,agent.run"
       JOB_SIM_SLEEP_MS: "100"
-      JOB_STORE_BACKEND: "${JOB_STORE_BACKEND:-memory}"
-      USE_POSTGRES_JOBS: "${USE_POSTGRES_JOBS:-false}"
+      JOB_STORE_BACKEND: "${JOB_STORE_BACKEND:-postgres}"
+      USE_POSTGRES_JOBS: "${USE_POSTGRES_JOBS:-true}"
       # Internal DB utilities
       INTERNAL_DB_UTILS_ENABLED: "${INTERNAL_DB_UTILS_ENABLED:-true}"
       # OpenTelemetry / Observability
@@ -115,9 +115,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      # Mount host LLM artifacts directory (adjust host path if different). Read-only to safeguard host files.
+      # Mount host LLM artifacts directory read-only to safeguard host files
       - ./ops/ollama/models:/models:ro
-      - "/Users/armanfeili/Arman/Sapienza Courses/4-semester/Thesis/ILP-Thesis-2025/Cineca-Agentic-Platform:/app"
+      - .:/app
 
   worker:
     build:
@@ -159,7 +159,7 @@ services:
     networks:
       - app-net
     volumes:
-      - "/Users/armanfeili/Arman/Sapienza Courses/4-semester/Thesis/ILP-Thesis-2025/Cineca-Agentic-Platform:/app"
+      - .:/app
 
   memgraph:
     image: memgraph/memgraph-platform:latest
@@ -277,11 +277,11 @@ services:
     container_name: ollama
     environment:
       - OLLAMA_ORIGINS=*
-      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-2}
       - OLLAMA_MAX_LOADED_MODELS=1
       - OLLAMA_FLASH_ATTENTION=1
       - OLLAMA_KEEP_ALIVE=10m
-      - OLLAMA_NUM_CTX=1024  # Reduce context window to save memory (default 2048)
+      - OLLAMA_NUM_CTX=${OLLAMA_NUM_CTX:-4096}  # Prevent silent prompt truncation on schema + tool prompts
     ports:
       - "11434:11434"
     volumes:

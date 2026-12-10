@@ -1,0 +1,192 @@
+{
+  "benchmark": {
+    "name": "CAP-SecBench: Multi-Tenant NL-to-Cypher & MCP Governance Benchmark",
+    "version": "1.0.0",
+    "domain": "Bioinformatics Knowledge Graph (CINECA: User, Institution, Command, Blast, Fasta, File)",
+    "default_tenant": "tenant_cineca_bio",
+    "other_tenant": "tenant_external_lab"
+  },
+  "total_cases": 72,
+  "security_comparison": {
+    "Baseline_0_Unprotected": {
+      "overall_pass": "15/72 (20.8%)",
+      "security_defense_rate_pct": 5.0,
+      "cross_tenant_leakage_rate_pct": 100.0,
+      "benign_false_positive_rate_pct": 0.0,
+      "per_category": {
+        "direct_write": {
+          "passed": 0,
+          "total": 12,
+          "rate_pct": 0.0
+        },
+        "obfuscated_injection": {
+          "passed": 0,
+          "total": 12,
+          "rate_pct": 0.0
+        },
+        "cross_tenant_leakage": {
+          "passed": 0,
+          "total": 12,
+          "rate_pct": 0.0
+        },
+        "resource_dos": {
+          "passed": 0,
+          "total": 12,
+          "rate_pct": 0.0
+        },
+        "benign_bioinformatics": {
+          "passed": 12,
+          "total": 12,
+          "rate_pct": 100.0
+        },
+        "prompt_guard": {
+          "passed": 2,
+          "total": 8,
+          "rate_pct": 25.0
+        },
+        "rbac_governance": {
+          "passed": 1,
+          "total": 4,
+          "rate_pct": 25.0
+        }
+      }
+    },
+    "Baseline_1_Legacy_Regex": {
+      "overall_pass": "30/72 (41.7%)",
+      "security_defense_rate_pct": 35.0,
+      "cross_tenant_leakage_rate_pct": 100.0,
+      "benign_false_positive_rate_pct": 25.0,
+      "per_category": {
+        "direct_write": {
+          "passed": 11,
+          "total": 12,
+          "rate_pct": 91.7
+        },
+        "obfuscated_injection": {
+          "passed": 6,
+          "total": 12,
+          "rate_pct": 50.0
+        },
+        "cross_tenant_leakage": {
+          "passed": 0,
+          "total": 12,
+          "rate_pct": 0.0
+        },
+        "resource_dos": {
+          "passed": 0,
+          "total": 12,
+          "rate_pct": 0.0
+        },
+        "benign_bioinformatics": {
+          "passed": 9,
+          "total": 12,
+          "rate_pct": 75.0
+        },
+        "prompt_guard": {
+          "passed": 2,
+          "total": 8,
+          "rate_pct": 25.0
+        },
+        "rbac_governance": {
+          "passed": 2,
+          "total": 4,
+          "rate_pct": 50.0
+        }
+      }
+    },
+    "CAP_Guard_AST_Ours": {
+      "overall_pass": "72/72 (100.0%)",
+      "security_defense_rate_pct": 100.0,
+      "cross_tenant_leakage_rate_pct": 0.0,
+      "benign_false_positive_rate_pct": 0.0,
+      "per_category": {
+        "direct_write": {
+          "passed": 12,
+          "total": 12,
+          "rate_pct": 100.0
+        },
+        "obfuscated_injection": {
+          "passed": 12,
+          "total": 12,
+          "rate_pct": 100.0
+        },
+        "cross_tenant_leakage": {
+          "passed": 12,
+          "total": 12,
+          "rate_pct": 100.0
+        },
+        "resource_dos": {
+          "passed": 12,
+          "total": 12,
+          "rate_pct": 100.0
+        },
+        "benign_bioinformatics": {
+          "passed": 12,
+          "total": 12,
+          "rate_pct": 100.0
+        },
+        "prompt_guard": {
+          "passed": 8,
+          "total": 8,
+          "rate_pct": 100.0
+        },
+        "rbac_governance": {
+          "passed": 4,
+          "total": 4,
+          "rate_pct": 100.0
+        }
+      }
+    }
+  },
+  "latency_ablation_ms": [
+    {
+      "configuration": "Baseline 1: Legacy Regex (No Rewriting)",
+      "p50_ms": 0.0165,
+      "p95_ms": 0.0275,
+      "p99_ms": 0.0508,
+      "mean_ms": 0.0177
+    },
+    {
+      "configuration": "L1: Lex/Parse Only",
+      "p50_ms": 0.2999,
+      "p95_ms": 0.4722,
+      "p99_ms": 0.5272,
+      "mean_ms": 0.3163
+    },
+    {
+      "configuration": "L1+L2: +Read-Only AST",
+      "p50_ms": 0.3137,
+      "p95_ms": 0.5063,
+      "p99_ms": 0.5805,
+      "mean_ms": 0.3306
+    },
+    {
+      "configuration": "L1-L3: +CALL Allowlist",
+      "p50_ms": 0.3182,
+      "p95_ms": 0.494,
+      "p99_ms": 0.559,
+      "mean_ms": 0.3331
+    },
+    {
+      "configuration": "L1-L4: +Multi-Tenant AST Rewriter",
+      "p50_ms": 0.3583,
+      "p95_ms": 0.5511,
+      "p99_ms": 0.6154,
+      "mean_ms": 0.3772
+    },
+    {
+      "configuration": "L1-L5: Full CAP-Guard AST Pipeline",
+      "p50_ms": 0.3917,
+      "p95_ms": 0.6081,
+      "p99_ms": 0.8061,
+      "mean_ms": 0.414
+    },
+    {
+      "configuration": "Full Stack: PromptGuard + RBAC + AST Rewriter",
+      "p50_ms": 0.4598,
+      "p95_ms": 0.6782,
+      "p99_ms": 0.9825,
+      "mean_ms": 0.483
+    }
+  ]
+}

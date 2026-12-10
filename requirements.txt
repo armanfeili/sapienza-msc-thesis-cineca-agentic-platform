@@ -4,6 +4,7 @@ uvicorn[standard]>=0.30.0   # [standard] pulls in watchfiles, h11, uvloop, etc.
 
 # ───────── core graph / faker / env helpers ─────────
 gqlalchemy>=1.8.0            # Memgraph Python client/ORM
+lark>=1.2.2                  # Formal EBNF parser for AST-based Cypher validation & tenant rewriting
 Faker>=24.8.0
 python-dotenv>=1.0.1
 pydantic-settings>=2.2.1
