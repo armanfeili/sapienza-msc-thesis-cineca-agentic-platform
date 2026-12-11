@@ -903,7 +903,12 @@ async def create_agent_run(
     # Get or create session
     session_id = req.session_id
     # Use tenant from JWT if available, otherwise use Global tenant
-    tenant_id = getattr(user, "tenant_id", None) or user.raw.get("tid", "tenant-67e5ca68")
+    tenant_id = (
+        getattr(user, "tenant_id", None)
+        or user.raw.get("tenant_id")
+        or user.raw.get("tenant")
+        or user.raw.get("tid", "tenant-67e5ca68")
+    )
 
     if session_id:
         # Validate session exists and is owned by user

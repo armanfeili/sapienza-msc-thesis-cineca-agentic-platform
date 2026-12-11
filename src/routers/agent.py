@@ -350,7 +350,12 @@ async def create_session(
 
     # Get tenant_id (required for multi-tenancy)
     # Use tenant from JWT if available, otherwise use default tenant
-    tenant_id = getattr(user, "tenant_id", None) or user.raw.get("tid", "tenant-67e5ca68")
+    tenant_id = (
+        getattr(user, "tenant_id", None)
+        or user.raw.get("tenant_id")
+        or user.raw.get("tenant")
+        or user.raw.get("tid", "tenant-67e5ca68")
+    )
 
     # P1.3: Filter tools by agent role and session allowlist
     # This enforces tool policy before session creation

@@ -112,7 +112,20 @@ class AgentSessionRepository:
         """
         from datetime import datetime
 
+        from db.postgres_control.models.tenant import Tenant
+
         now = datetime.now(UTC)
+
+        if tenant_id and db.get(Tenant, tenant_id) is None:
+            db.add(
+                Tenant(
+                    id=tenant_id,
+                    name=tenant_id,
+                    admin_email="admin@cineca.it",
+                    metadata_={"auto_provisioned": True},
+                )
+            )
+            db.flush()
 
         session = AgentSession(
             session_id=session_id,  # If None, DB will auto-generate
