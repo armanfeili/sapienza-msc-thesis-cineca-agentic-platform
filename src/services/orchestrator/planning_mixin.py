@@ -1721,6 +1721,36 @@ Be thorough and show your reasoning."""}
                  total_outputs=len(result.outputs))
 
 
+    # ── Keyword → tool mapping for TODO text without exact tool names ──
+    _TOOL_KEYWORD_MAP: list[tuple[list[str], str]] = [
+        # graph.generate_cypher — Cypher generation
+        (["generate cypher", "create cypher", "cypher query", "build cypher",
+          "write cypher", "construct cypher", "produce cypher",
+          "generate_cypher", "cypher generation"],
+         "graph.generate_cypher"),
+        # graph.secure_query — secure query execution
+        (["secure_query", "secure query", "securely execute",
+          "execute the cypher", "execute cypher", "execute the query",
+          "execute query", "run the query", "run cypher", "run query",
+          "execute the securely", "execute the generated",
+          "execute generated", "query memgraph", "query the database",
+          "query database", "run the generated"],
+         "graph.secure_query"),
+        # graph.query — plain query
+        (["graph query", "plain query"],
+         "graph.query"),
+        # graph.schema
+        (["graph schema", "schema inventory", "database schema"],
+         "graph.schema"),
+        # output.summarize
+        (["summarize", "summary", "summarise", "present result",
+          "format final", "compile result", "aggregate result"],
+         "output.summarize"),
+        # catalog.discover
+        (["catalog discover", "discover catalog"],
+         "catalog.discover"),
+    ]
+
     def _extract_tool_from_todo_text(self, task_text: str) -> str | None:
         """
         Extract a registered MCP tool name from a TODO task description.

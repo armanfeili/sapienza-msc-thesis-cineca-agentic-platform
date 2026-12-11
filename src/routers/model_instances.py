@@ -23,6 +23,8 @@ Error responses use problem+json format (RFC 7807).
 """
 from __future__ import annotations
 
+import os
+
 import hashlib
 import json
 import logging
@@ -228,6 +230,30 @@ async def list_instances(
             page_size=page_size,
             page_token=page_token,
         )
+
+        # Fallback to env-configured runtime model (e.g., local Ollama) when DB table is empty
+        if not instances:
+            env_model = os.getenv("OLLAMA_MODEL") or os.getenv("DEFAULT_MODEL_NAME")
+            env_provider = os.getenv("LLM_PROVIDER", "ollama")
+            if env_model:
+                instances = [
+                    {
+                        "id": env_model,
+                        "instance_name": f"{env_model} ({env_provider})",
+                        "provider_id": f"{env_provider}-local",
+                        "model_id": env_model,
+                        "model_uri": None,
+                        "tenant_id": None,
+                        "parameters": {},
+                        "context_window": int(os.getenv("OLLAMA_NUM_CTX", "4096")),
+                        "modalities": ["text"],
+                        "description": f"Active {env_provider} runtime model ({env_model})",
+                        "enabled": True,
+                        "loaded": True,
+                        "etag": f"env-{env_model}",
+                    }
+                ]
+                etag = f"env-{env_model}"
 
         # Check ETag (304)
         if _check_etag(request, etag):
