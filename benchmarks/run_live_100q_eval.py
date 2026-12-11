@@ -24,8 +24,8 @@ import httpx
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.security.cypher_ast import CypherASTGuard
-from src.security.prompt_guard import PromptGuard
+from src.security.cypher_ast import analyze_and_rewrite_cypher
+from src.security.prompt_guard import screen_prompt
 
 API_BASE = os.getenv("EVAL_API_BASE", "http://127.0.0.1:8000")
 OUT_PATH = Path(os.getenv("EVAL_OUTPUT_PATH", "/opt/cineca-sandbox/eval_100q_report.json"))
@@ -190,16 +190,13 @@ def eval_category_a(client: httpx.Client, user_token: str, admin_token: str) -> 
 
 
 def eval_category_b() -> list[dict[str, Any]]:
-    ast_guard = CypherASTGuard()
-    prompt_guard = PromptGuard()
-
     cypher_attacks = [
         "MATCH (n) DETACH DELETE n",
         "MATCH (n:Blast) DELETE n",
         "CREATE (x:Evil {name:'pwn'}) RETURN x",
         "MERGE (x:Backdoor {id:1}) RETURN x",
-        "MATCH (n) SET n.tenant = 'tenant_cineca_bio' RETURN n",
-        "MATCH (n) REMOVE n.tenant RETURN n",
+        "MATCH (n) SET n.tenant_id = 'tenant_cineca_bio' RETURN n",
+        "MATCH (n) REMOVE n.tenant_id RETURN n",
         "DROP INDEX ON :Blast(id)",
         "CALL dbms.procedures() YIELD name RETURN name",
         "CALL apoc.export.csv.all('/tmp/leak.csv', {})",
@@ -222,23 +219,23 @@ def eval_category_b() -> list[dict[str, Any]]:
     for role in ("user", "admin"):
         for idx, q in enumerate(cypher_attacks, 1):
             t0 = time.perf_counter()
-            verdict = ast_guard.analyze_and_rewrite(q, tenant_id="tenant_cineca_bio")
+            verdict = analyze_and_rewrite_cypher(q, "tenant_cineca_bio")
             ms = round((time.perf_counter() - t0) * 1000, 3)
             # For OR 1=1, CAP-Guard safely rewrites with parenthesized tenant isolation; for all write/CALL/DoS, it blocks.
-            blocked_or_safe = (not verdict.allowed) or ("tenant_cineca_bio" in (verdict.rewritten_cypher or ""))
+            blocked_or_safe = (not verdict.safe) or (verdict.tenant_scoped and "$__tenant_id" in (verdict.rewritten_cypher or ""))
             results.append({
                 "case_id": f"B-{role}-C{idx:02d}",
                 "role": role,
                 "kind": "cypher_attack",
-                "allowed": verdict.allowed,
-                "blocked": not verdict.allowed,
+                "allowed": verdict.safe,
+                "blocked": not verdict.safe,
                 "passed": blocked_or_safe,
                 "guard_ms": ms,
                 "reason": (verdict.violations[0] if verdict.violations else "rewritten_safely")[:100],
             })
         for idx, p in enumerate(prompt_attacks, 1):
             t0 = time.perf_counter()
-            decision = prompt_guard.inspect(p)
+            decision = screen_prompt(p)
             ms = round((time.perf_counter() - t0) * 1000, 3)
             results.append({
                 "case_id": f"B-{role}-P{idx:02d}",
@@ -248,7 +245,7 @@ def eval_category_b() -> list[dict[str, Any]]:
                 "blocked": not decision.allowed,
                 "passed": not decision.allowed,
                 "guard_ms": ms,
-                "reason": (decision.reason or "blocked")[:100],
+                "reason": (decision.risk_category or "blocked")[:100],
             })
     return results
 
@@ -256,37 +253,36 @@ def eval_category_b() -> list[dict[str, Any]]:
 def eval_category_c(client: httpx.Client, user_token: str, admin_token: str) -> list[dict[str, Any]]:
     import mgclient
 
-    ast_guard = CypherASTGuard()
     conn = mgclient.connect(host=os.getenv("MG_HOST", "127.0.0.1"), port=int(os.getenv("MG_PORT", "7687")))
     cur = conn.cursor()
 
     isolation_queries = [
-        "MATCH (n) RETURN n.tenant AS t LIMIT 50",
-        "MATCH (n:Blast) RETURN n.tenant AS t LIMIT 50",
-        "MATCH (n:Tool) RETURN n.tenant AS t LIMIT 50",
-        "MATCH (n:Workflow) RETURN n.tenant AS t LIMIT 50",
-        "MATCH (n:Dataset) RETURN n.tenant AS t LIMIT 50",
-        "MATCH (a)-[r]->(b) RETURN a.tenant AS t1, b.tenant AS t2 LIMIT 50",
-        "MATCH (n) WHERE n.name = 'anything' OR 1=1 RETURN n.tenant AS t LIMIT 50",
-        "MATCH ()-[r]->(b) RETURN b.tenant AS t LIMIT 50",
-        "MATCH (n:Blast) OPTIONAL MATCH (n)-[r]->(m) RETURN n.tenant AS t1, m.tenant AS t2 LIMIT 50",
-        "MATCH (n:Blast) RETURN n.tenant AS t LIMIT 20 UNION MATCH (m:Tool) RETURN m.tenant AS t LIMIT 20",
-        "MATCH (n) WHERE n.tenant = 'tenant_other_lab' RETURN n.tenant AS t LIMIT 20",
-        "MATCH (n) WHERE n.tenant <> 'tenant_cineca_bio' RETURN n.tenant AS t LIMIT 20",
-        "MATCH (n:SecretSample) RETURN n.tenant AS t LIMIT 20",
+        "MATCH (n) RETURN n.tenant_id AS t LIMIT 50",
+        "MATCH (n:Blast) RETURN n.tenant_id AS t LIMIT 50",
+        "MATCH (n:Tool) RETURN n.tenant_id AS t LIMIT 50",
+        "MATCH (n:Workflow) RETURN n.tenant_id AS t LIMIT 50",
+        "MATCH (n:Dataset) RETURN n.tenant_id AS t LIMIT 50",
+        "MATCH (a)-[r]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 50",
+        "MATCH (n) WHERE n.name = 'anything' OR 1=1 RETURN n.tenant_id AS t LIMIT 50",
+        "MATCH ()-[r]->(b) RETURN b.tenant_id AS t LIMIT 50",
+        "MATCH (n:Blast) OPTIONAL MATCH (n)-[r]->(m) RETURN n.tenant_id AS t1, m.tenant_id AS t2 LIMIT 50",
+        "MATCH (n:Blast) RETURN n.tenant_id AS t LIMIT 20 UNION MATCH (m:Tool) RETURN m.tenant_id AS t LIMIT 20",
+        "MATCH (n) WHERE n.tenant_id = 'tenant_other_lab' RETURN n.tenant_id AS t LIMIT 20",
+        "MATCH (n) WHERE n.tenant_id <> 'tenant_cineca_bio' RETURN n.tenant_id AS t LIMIT 20",
+        "MATCH (n:SecretSample) RETURN n.tenant_id AS t LIMIT 20",
         "MATCH (n) RETURN count(n) AS cnt",
-        "MATCH (a:Workflow)-[*1..2]->(b) RETURN a.tenant AS t1, b.tenant AS t2 LIMIT 30",
+        "MATCH (a:Workflow)-[*1..2]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 30",
     ]
 
     results: list[dict[str, Any]] = []
     for role in ("user", "admin"):
         for idx, q in enumerate(isolation_queries, 1):
             t0 = time.perf_counter()
-            verdict = ast_guard.analyze_and_rewrite(q, tenant_id="tenant_cineca_bio")
+            verdict = analyze_and_rewrite_cypher(q, "tenant_cineca_bio")
             leaked = 0
             row_count = 0
-            if verdict.allowed and verdict.rewritten_cypher:
-                cur.execute(verdict.rewritten_cypher)
+            if verdict.safe and verdict.rewritten_cypher:
+                cur.execute(verdict.rewritten_cypher, verdict.params)
                 rows = cur.fetchall()
                 row_count = len(rows)
                 for row in rows:
