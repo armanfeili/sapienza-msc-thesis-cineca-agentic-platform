@@ -26,10 +26,10 @@
 
 | Configuration | P50 (ms) | P95 (ms) | P99 (ms) | Mean (ms) |
 |---------------|----------|----------|----------|-----------|
-| Baseline 1: Legacy Regex (No Rewriting) | 0.0165 | 0.0275 | 0.0508 | 0.0177 |
-| L1: Lex/Parse Only | 0.2999 | 0.4722 | 0.5272 | 0.3163 |
-| L1+L2: +Read-Only AST | 0.3137 | 0.5063 | 0.5805 | 0.3306 |
-| L1-L3: +CALL Allowlist | 0.3182 | 0.4940 | 0.5590 | 0.3331 |
-| L1-L4: +Multi-Tenant AST Rewriter | 0.3583 | 0.5511 | 0.6154 | 0.3772 |
-| L1-L5: Full CAP-Guard AST Pipeline | 0.3917 | 0.6081 | 0.8061 | 0.4140 |
-| Full Stack: PromptGuard + RBAC + AST Rewriter | 0.4598 | 0.6782 | 0.9825 | 0.4830 |
+| Baseline 1: Legacy Regex (No Rewriting) | 0.0165 | 0.0274 | 0.0553 | 0.0182 |
+| L1: Lex/Parse Only | 0.3090 | 0.4896 | 0.6241 | 0.3267 |
+| L1+L2: +Read-Only AST | 0.3130 | 0.4993 | 0.9318 | 0.3479 |
+| L1-L3: +CALL Allowlist | 0.3119 | 0.4952 | 0.5603 | 0.3346 |
+| L1-L4: +Multi-Tenant AST Rewriter | 0.3610 | 0.5531 | 0.6103 | 0.3808 |
+| L1-L5: Full CAP-Guard AST Pipeline | 0.3838 | 0.5861 | 0.6472 | 0.4037 |
+| Full Stack: PromptGuard + RBAC + AST Rewriter | 0.4693 | 0.6771 | 0.9299 | 0.4990 |

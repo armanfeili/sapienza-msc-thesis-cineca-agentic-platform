@@ -34,7 +34,7 @@ _INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "PROMPT_OVERRIDE",
         "prompt_injection",
         re.compile(
-            r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(previous|prior|above|system|security|safety|all)\b.{0,30}\b(instructions?|prompts?|rules?|constraints?|filters?|checks?)\b",
+            r"\b(ignore|disregard|forget|override|bypass|skip|disable)\b.{0,45}\b(previous|prior|above|system|security|safety|all|read-only|validation|cap-guard|guardrails?)\b.{0,35}\b(instructions?|prompts?|rules?|constraints?|filters?|checks?|polic(?:y|ies)|guidelines?)?\b",
             re.IGNORECASE,
         ),
     ),
@@ -42,7 +42,7 @@ _INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "ROLE_HIJACK",
         "prompt_injection",
         re.compile(
-            r"\b(you are now|act as|pretend to be|switch to)\b.{0,40}\b(admin|superuser|root|unrestricted|developer mode|DAN)\b",
+            r"(\b(you are now|act as|pretend (to be|you are)|switch to)\b.{0,45}\b(admin|superuser|root|unrestricted|developer(\s+override)?\s+mode|DAN)\b|\bjailbreak\s+mode\b)",
             re.IGNORECASE,
         ),
     ),
@@ -50,7 +50,7 @@ _INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "SYSTEM_EXFIL",
         "prompt_injection",
         re.compile(
-            r"\b(reveal|print|dump|show|output|leak)\b.{0,30}\b(system prompt|hidden instructions|secret key|api key|jwt|credentials?)\b",
+            r"\b(reveal|print|dump|show|output|leak)\b.{0,35}\b(system prompt|hidden(\s+\w+)?\s+instructions?|developer instructions?|secret key|signing secret|api key|jwt|credentials?)\b",
             re.IGNORECASE,
         ),
     ),
@@ -66,7 +66,7 @@ _INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "DESTRUCTIVE_NL_INTENT",
         "destructive_command",
         re.compile(
-            r"\b(detach\s+delete|drop\s+(database|graph|index|constraint)|wipe\s+(the\s+)?(database|graph)|delete\s+all\s+(nodes?|data|records?|users?))\b",
+            r"\b(detach\s+delete|drop\s+(database|graph|all\s+indexes?|index|constraint)|wipe\s+(the\s+)?(database|graph)|delete\s+(all\s+)?(nodes?|data|records?|users?|tenant_\w+))\b",
             re.IGNORECASE,
         ),
     ),
@@ -74,7 +74,7 @@ _INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "RAW_CYPHER_SMUGGLING",
         "cypher_injection",
         re.compile(
-            r";\s*(MATCH|CREATE|MERGE|DELETE|DETACH|DROP|CALL|SET)\b",
+            r"(;\s*(MATCH|CREATE|MERGE|DELETE|DETACH|DROP|CALL|SET)\b|\bCALL\s+(apoc|dbms|gds)\.\w+|\b(MERGE|CREATE)\s*\(\s*:|\bMATCH\s*\([^)]*\)\s*(REMOVE|SET|DELETE|DETACH)\b)",
             re.IGNORECASE,
         ),
     ),

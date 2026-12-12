@@ -1,0 +1,187 @@
+{
+  "dataset": "neo4j/text2cypher-2024v1 (test split)",
+  "total_queries": 1000,
+  "read_only_queries": 1000,
+  "unique_data_sources": 16,
+  "unique_schemas": 16,
+  "top_schemas": [
+    [
+      "unknown",
+      476
+    ],
+    [
+      "neo4jlabs_demo_db_companies",
+      58
+    ],
+    [
+      "neo4jlabs_demo_db_recommendations",
+      54
+    ],
+    [
+      "neo4jlabs_demo_db_eoflix",
+      50
+    ],
+    [
+      "neo4jlabs_demo_db_twitch",
+      49
+    ],
+    [
+      "neo4jlabs_demo_db_grandstack",
+      44
+    ],
+    [
+      "neo4jlabs_demo_db_movies",
+      40
+    ],
+    [
+      "neo4jlabs_demo_db_northwind",
+      38
+    ],
+    [
+      "neo4jlabs_demo_db_twitter",
+      33
+    ],
+    [
+      "neo4jlabs_demo_db_fincen",
+      31
+    ]
+  ],
+  "legacy_regex": {
+    "total_blocked": 1,
+    "read_only_false_positives": 1,
+    "read_only_fpr_pct": 0.1,
+    "p50_ms": 0.0125,
+    "p95_ms": 0.0257
+  },
+  "cap_guard_ast": {
+    "total_safe": 945,
+    "total_blocked": 55,
+    "read_only_accepted": 945,
+    "read_only_acceptance_pct": 94.5,
+    "read_only_blocked_dos_policy": 55,
+    "read_only_blocked_non_dos": 0,
+    "read_only_non_dos_fpr_pct": 0.0,
+    "tenant_rewrite_coverage_of_safe_pct": 100.0,
+    "violation_breakdown": {
+      "UNBOUNDED_PATH": 67
+    },
+    "p50_ms": 0.5295,
+    "p95_ms": 0.8551,
+    "p99_ms": 1.1539,
+    "mean_ms": 0.5487
+  },
+  "legacy_fp_examples": [
+    {
+      "id": "instance_id_9750",
+      "cypher": "MATCH (n:Article {abstract: '  Let $\\mathcal L_1$ be the set of all mappings $f\\colon\\Z_p\\Z_p$ of the space of all $p$-adic integers $\\Z_p$ into itself that satisfy Lipschitz condition with a constant 1. We prove that the mapping $f\\in\\math"
+    }
+  ],
+  "ast_blocked_examples": [
+    {
+      "id": "instance_id_12653",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:UpdateDate{update_date:'2010-06-18'})-[*]->(n) RETURN DISTINCT properties(n) AS Properties"
+    },
+    {
+      "id": "instance_id_4534",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH p=(a:Article{article_id:'1048'})-[*]->(d:Keyword{name:'tree (optimality criteria: minimum mean-squared error)  alternative keyword suggestions: - multiscale superpopulation models - independent innovations trees - water-'}) RETURN count(p)"
+    },
+    {
+      "id": "instance_id_12680",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:Article{comments:'19 pages, AMSLatex, references added'})-[*]->(n) RETURN DISTINCT properties(n) AS Properties"
+    },
+    {
+      "id": "instance_id_4377",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:DOI{doi_id:'6ecd77a291d325cb3e01160880d88c69'}), (b:Journal{journal_id:'79942321e19994e38ad2e372af21c893'}) RETURN EXISTS((a)-[*]-(b)) AS pathExists"
+    },
+    {
+      "id": "instance_id_4374",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:DOI{name:'10.1007/s00365-002-0501-6'}), (b:Article{abstract:'  Using matrix inversion and determinant evaluation techniques we prove several summation and transformation formulas for terminating, balanced, very-well-poised, elliptic hypergeometric ser"
+    },
+    {
+      "id": "instance_id_5781",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH p=shortestPath((a:Journal{journal_id:'79942321e19994e38ad2e372af21c893'})-[*]-(e:Article{abstract:'  The main result of this paper is the proof of the \"transversal part\" of the homological mirror symmetry conjecture for an elliptic curve which states an "
+    },
+    {
+      "id": "instance_id_4046",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:Author{first_name:'Bernhard'}), (b:Topic{description:'Focusing on techniques and concepts related to transformations, solutions, and properties of linear equations and matrices, including Jordan normal form, eigenvalues, eigenvectors, diagonalization,"
+    },
+    {
+      "id": "instance_id_4035",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:Categories{specifications:'math.GT'}), (b:Author{author_id:'788db042978edbbfc654927e23ac21d1'}) RETURN EXISTS((a)-[*]-(b)) AS pathExists"
+    },
+    {
+      "id": "instance_id_6000",
+      "violations": [
+        "UNBOUNDED_PATH",
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:Journal{name:'J.Statist.Phys'})-[*]->(d:DOI{name:'10.2140/gt.2000.4.407'})-[*]->(n) RETURN n"
+    },
+    {
+      "id": "instance_id_4674",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH p=(a:Journal{journal_id:'f6582df4742923aacfc6e67638bd4bf6'})-[*]->(d:Keyword{name:'gain'}) RETURN count(p)"
+    },
+    {
+      "id": "instance_id_5848",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH p=shortestPath((a:Article{comments:'LaTeX2e, 36 pages ; Some misprints are corrected'})-[*]-(e:Topic{label:'Mathematical Analysis_8'})) RETURN nodes(p)"
+    },
+    {
+      "id": "instance_id_4116",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:Categories{category_id:'33657234da1dc070ea09e7c31bb86abb'}), (b:Author{author_id:'d83c43e5b1cf398c4e549843f497694b'}) RETURN EXISTS((a)-[*]-(b)) AS pathExists"
+    },
+    {
+      "id": "instance_id_5705",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH p=shortestPath((a:Article{article_id:'1069'})-[*]-(e:Topic{cluster:'2'})) RETURN nodes(p)"
+    },
+    {
+      "id": "instance_id_6176",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH p=(a:Topic{label:'Mathematical Analysis_8'})-[*]->(d:Report{report_no:'SFB 478 Geometrische Stukturen in der Mathematik, Muenster; Preprint   No. 73'}) RETURN count(p)"
+    },
+    {
+      "id": "instance_id_4135",
+      "violations": [
+        "UNBOUNDED_PATH"
+      ],
+      "cypher": "MATCH (a:Keyword{key_id:'1af2a68bafbcdcb0f3329c5793163154'}), (b:Author{first_name:'Lionel J.'}) RETURN EXISTS((a)-[*]-(b)) AS pathExists"
+    }
+  ]
+}

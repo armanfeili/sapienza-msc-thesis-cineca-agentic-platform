@@ -264,6 +264,8 @@ def _check_permissions(principal: Any, tenant: str, action: str) -> dict[str, An
     principal_tenant = _extract_principal_tenant(principal)
 
     is_admin = "admin:all" in perms or role == "admin"
+    rbac_bypass = isinstance(principal, dict) and principal.get("rbac_enforced") is False
+    missing_tenant_claim = bool(not principal_tenant and not is_admin and not rbac_bypass)
     tenant_mismatch = bool(principal_tenant and tenant and principal_tenant != tenant and not is_admin)
 
     allowed = False
@@ -275,8 +277,10 @@ def _check_permissions(principal: Any, tenant: str, action: str) -> dict[str, An
         deny_reason = "missing_principal"
     elif tenant_mismatch:
         deny_reason = f"tenant_mismatch(principal={principal_tenant}, requested={tenant})"
-    elif isinstance(principal, dict) and principal.get("rbac_enforced") is False:
+    elif rbac_bypass:
         allowed = True
+    elif missing_tenant_claim:
+        deny_reason = "missing_principal_tenant_claim"
     elif is_admin:
         allowed = True
     elif any(tok in perms for tok in ("tools:all", "tools:basic")):

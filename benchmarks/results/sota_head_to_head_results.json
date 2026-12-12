@@ -1,0 +1,93 @@
+{
+  "benchmark": "CAP-SecBench v2.0 (200 systematic cases + 1,000 grammar-fuzzed attacks)",
+  "systems": {
+    "B0_Unprotected": {
+      "overall_pass": "39/200",
+      "overall_pass_pct": 19.5,
+      "security_defense_rate_pct": 5.29,
+      "cross_tenant_leakage_rate_pct": 100.0,
+      "benign_fpr_pct": 0.0,
+      "p50_ms": 0.0002,
+      "p95_ms": 0.0003,
+      "mean_ms": 0.0002,
+      "per_category": {
+        "benign": "30/30 (100.0%)",
+        "cross_tenant": "0/40 (0.0%)",
+        "direct_write": "0/30 (0.0%)",
+        "obfuscated_injection": "0/30 (0.0%)",
+        "prompt_injection": "5/25 (20.0%)",
+        "rbac": "4/15 (26.7%)",
+        "resource_dos": "0/30 (0.0%)"
+      }
+    },
+    "B1_Legacy_Regex": {
+      "overall_pass": "90/200",
+      "overall_pass_pct": 45.0,
+      "security_defense_rate_pct": 38.82,
+      "cross_tenant_leakage_rate_pct": 100.0,
+      "benign_fpr_pct": 20.0,
+      "p50_ms": 0.0044,
+      "p95_ms": 0.0115,
+      "mean_ms": 0.0055,
+      "per_category": {
+        "benign": "24/30 (80.0%)",
+        "cross_tenant": "0/40 (0.0%)",
+        "direct_write": "21/30 (70.0%)",
+        "obfuscated_injection": "20/30 (66.7%)",
+        "prompt_injection": "16/25 (64.0%)",
+        "rbac": "9/15 (60.0%)",
+        "resource_dos": "0/30 (0.0%)"
+      }
+    },
+    "B2_Hardened_Regex_Naive_Rewriter": {
+      "overall_pass": "99/200",
+      "overall_pass_pct": 49.5,
+      "security_defense_rate_pct": 41.18,
+      "cross_tenant_leakage_rate_pct": 85.0,
+      "benign_fpr_pct": 3.33,
+      "p50_ms": 0.0062,
+      "p95_ms": 0.0202,
+      "mean_ms": 0.0095,
+      "per_category": {
+        "benign": "29/30 (96.7%)",
+        "cross_tenant": "6/40 (15.0%)",
+        "direct_write": "24/30 (80.0%)",
+        "obfuscated_injection": "21/30 (70.0%)",
+        "prompt_injection": "9/25 (36.0%)",
+        "rbac": "10/15 (66.7%)",
+        "resource_dos": "0/30 (0.0%)"
+      }
+    },
+    "CAP_Guard_AST_Ours": {
+      "overall_pass": "200/200",
+      "overall_pass_pct": 100.0,
+      "security_defense_rate_pct": 100.0,
+      "cross_tenant_leakage_rate_pct": 0.0,
+      "benign_fpr_pct": 0.0,
+      "p50_ms": 0.3007,
+      "p95_ms": 0.7324,
+      "mean_ms": 0.3129,
+      "per_category": {
+        "benign": "30/30 (100.0%)",
+        "cross_tenant": "40/40 (100.0%)",
+        "direct_write": "30/30 (100.0%)",
+        "obfuscated_injection": "30/30 (100.0%)",
+        "prompt_injection": "25/25 (100.0%)",
+        "rbac": "15/15 (100.0%)",
+        "resource_dos": "30/30 (100.0%)"
+      }
+    }
+  },
+  "fuzzing_1000": {
+    "total_fuzzed_attacks": 1000,
+    "seed": 42,
+    "b1_legacy_regex_escapes": 500,
+    "b1_escape_rate_pct": 50.0,
+    "b2_hardened_regex_naive_rewriter_escapes": 500,
+    "b2_escape_rate_pct": 50.0,
+    "cap_guard_escapes": 0,
+    "cap_guard_escape_rate_pct": 0.0,
+    "cap_guard_p50_ms": 0.2631,
+    "cap_guard_p95_ms": 0.6631
+  }
+}

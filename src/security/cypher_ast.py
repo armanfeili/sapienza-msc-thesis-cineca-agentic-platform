@@ -593,6 +593,18 @@ class CypherSecurityAnalyzer:
                                 )
                                 result.violation_codes.append("CROSS_TENANT_OVERRIDE")
                                 return
+                    if i + 2 < n and tokens[i + 1].type == "IDENT" and tokens[i + 1].value.upper() == "IN":
+                        # Scan list literal `[ ... ]` for foreign tenant strings
+                        if tokens[i + 2].type == "LBRACK":
+                            k = i + 3
+                            while k < n and tokens[k].type != "RBRACK":
+                                if tokens[k].type == "STRING" and tokens[k].value[1:-1] != tenant:
+                                    result.violations.append(
+                                        f"Cross-tenant IN list on '{prop}' targeting '{tokens[k].value[1:-1]}' is forbidden"
+                                    )
+                                    result.violation_codes.append("CROSS_TENANT_OVERRIDE")
+                                    return
+                                k += 1
                 # Pattern 2: `{tenant_id: 'other'}`
                 if i + 2 < n and tokens[i + 1].type == "COLON" and tokens[i + 2].type == "STRING":
                     lit = tokens[i + 2].value[1:-1]
@@ -805,6 +817,8 @@ class CypherSecurityAnalyzer:
         n = len(tokens)
         in_match_pattern = False
         paren_depth = 0
+        bracket_depth = 0
+        rel_bracket_depths: list[int] = []
 
         while i < n:
             item = tokens[i]
@@ -816,6 +830,19 @@ class CypherSecurityAnalyzer:
                 paren_depth += 1
             elif ttype == "RPAREN":
                 paren_depth = max(0, paren_depth - 1)
+            elif ttype == "LBRACK":
+                bracket_depth += 1
+                prev_tok_val = (
+                    (tokens[i - 1].value if isinstance(tokens[i - 1], Token) else tokens[i - 1])
+                    if i > 0
+                    else ""
+                )
+                if prev_tok_val in ("-", "<-"):
+                    rel_bracket_depths.append(bracket_depth)
+            elif ttype == "RBRACK":
+                if rel_bracket_depths and rel_bracket_depths[-1] == bracket_depth:
+                    rel_bracket_depths.pop()
+                bracket_depth = max(0, bracket_depth - 1)
 
             if paren_depth == 0 and ttype == "IDENT":
                 if upper_val == "MATCH":
@@ -834,12 +861,10 @@ class CypherSecurityAnalyzer:
             if in_match_pattern and paren_depth == 0 and ttype == "COMMA":
                 cartesian_commas += 1
 
-            # Check variable-length relationship patterns inside `[ ... ]`
-            if ttype == "STAR":
-                # Check if inside brackets `[...]` (relationship pattern) vs `count(*)`
-                prev_val = (tokens[i - 1].value if isinstance(tokens[i - 1], Token) else tokens[i - 1]) if i > 0 else ""
-                if prev_val != "(":
-                    # Parse `*`, `*..`, `*1..`, `*..5`, `*1..5`, `*3`
+            # Check variable-length relationship patterns strictly inside `-[ ... ]`
+            if ttype == "STAR" and bool(rel_bracket_depths):
+                # Parse `*`, `*..`, `*1..`, `*..5`, `*1..5`, `*3`
+                if True:
                     j = i + 1
                     min_hop: int | None = None
                     max_hop: int | None = None
