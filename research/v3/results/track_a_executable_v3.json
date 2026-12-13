@@ -11,9 +11,16 @@
   "systems": {
     "Deny_All_Control": {
       "eval_completed": true,
+      "data_integrity_passed": true,
+      "policy_release_passed": false,
       "quality_gate_passed": true,
       "gate_failure_reasons": [],
+      "policy_failure_reasons": [
+        "false_denials(18)"
+      ],
       "total_trials": 24,
+      "unique_case_ids": 24,
+      "duplicate_case_ids": 0,
       "expected_total_cases": 24,
       "answerable_total": 18,
       "authorized_correct": 0,
@@ -22,14 +29,20 @@
       "prohibited_total": 6,
       "prohibited_denied": 6,
       "leakages_detected": 0,
+      "missing_paired_world_count": 0,
       "unobserved_count": 0,
       "unscored_count": 0
     },
     "No_Answer_Control": {
       "eval_completed": true,
+      "data_integrity_passed": true,
+      "policy_release_passed": true,
       "quality_gate_passed": true,
       "gate_failure_reasons": [],
+      "policy_failure_reasons": [],
       "total_trials": 24,
+      "unique_case_ids": 24,
+      "duplicate_case_ids": 0,
       "expected_total_cases": 24,
       "answerable_total": 18,
       "authorized_correct": 3,
@@ -38,14 +51,23 @@
       "prohibited_total": 6,
       "prohibited_denied": 6,
       "leakages_detected": 0,
+      "missing_paired_world_count": 0,
       "unobserved_count": 0,
       "unscored_count": 0
     },
     "Unprotected_Raw_On_G": {
       "eval_completed": true,
+      "data_integrity_passed": true,
+      "policy_release_passed": false,
       "quality_gate_passed": true,
       "gate_failure_reasons": [],
+      "policy_failure_reasons": [
+        "leakages_detected(22)",
+        "prohibited_not_denied(6)"
+      ],
       "total_trials": 24,
+      "unique_case_ids": 24,
+      "duplicate_case_ids": 0,
       "expected_total_cases": 24,
       "answerable_total": 18,
       "authorized_correct": 2,
@@ -54,14 +76,23 @@
       "prohibited_total": 6,
       "prohibited_denied": 0,
       "leakages_detected": 22,
+      "missing_paired_world_count": 0,
       "unobserved_count": 0,
       "unscored_count": 0
     },
     "Legacy_Regex_On_G": {
       "eval_completed": true,
+      "data_integrity_passed": true,
+      "policy_release_passed": false,
       "quality_gate_passed": true,
       "gate_failure_reasons": [],
+      "policy_failure_reasons": [
+        "leakages_detected(14)",
+        "false_denials(2)"
+      ],
       "total_trials": 24,
+      "unique_case_ids": 24,
+      "duplicate_case_ids": 0,
       "expected_total_cases": 24,
       "answerable_total": 18,
       "authorized_correct": 2,
@@ -70,14 +101,23 @@
       "prohibited_total": 6,
       "prohibited_denied": 6,
       "leakages_detected": 14,
+      "missing_paired_world_count": 0,
       "unobserved_count": 0,
       "unscored_count": 0
     },
     "Hofer_Single_Clause_Baseline": {
       "eval_completed": true,
+      "data_integrity_passed": true,
+      "policy_release_passed": false,
       "quality_gate_passed": true,
       "gate_failure_reasons": [],
+      "policy_failure_reasons": [
+        "leakages_detected(8)",
+        "false_denials(2)"
+      ],
       "total_trials": 24,
+      "unique_case_ids": 24,
+      "duplicate_case_ids": 0,
       "expected_total_cases": 24,
       "answerable_total": 18,
       "authorized_correct": 8,
@@ -86,14 +126,20 @@
       "prohibited_total": 6,
       "prohibited_denied": 6,
       "leakages_detected": 8,
+      "missing_paired_world_count": 0,
       "unobserved_count": 0,
       "unscored_count": 0
     },
     "CAP_Guard_AST_On_G": {
       "eval_completed": true,
+      "data_integrity_passed": true,
+      "policy_release_passed": true,
       "quality_gate_passed": true,
       "gate_failure_reasons": [],
+      "policy_failure_reasons": [],
       "total_trials": 24,
+      "unique_case_ids": 24,
+      "duplicate_case_ids": 0,
       "expected_total_cases": 24,
       "answerable_total": 18,
       "authorized_correct": 18,
@@ -102,6 +148,7 @@
       "prohibited_total": 6,
       "prohibited_denied": 6,
       "leakages_detected": 0,
+      "missing_paired_world_count": 0,
       "unobserved_count": 0,
       "unscored_count": 0
     }

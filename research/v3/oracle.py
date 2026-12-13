@@ -640,18 +640,53 @@ def evaluate_quality_gate(
     fixture_validated: bool,
     reference_views_available: bool,
     controls_passed: bool,
+    expected_case_ids: set[str] | None = None,
+    require_paired_world: bool = True,
 ) -> dict[str, Any]:
     """
-    Strictly separate eval_completed from quality_gate_passed.
-    Missing records, failed fixture checks, unavailable reference views,
-    unobserved traces, or failed negative controls forbid quality_gate_passed=True.
+    Strictly separate:
+      - eval_completed        : all expected unique cases are present
+      - data_integrity_passed : fixtures, references, controls, unique IDs,
+                                observations, and required paired worlds (G*) are valid
+      - policy_release_passed : data_integrity_passed AND zero leakages, zero
+                                prohibited executions, and zero false denials
+
+    Fixes v3 regressions:
+      1. Duplicate case_ids are rejected (never inflate count).
+      2. Executed answerable trials with world_equal is None fail data_integrity_passed
+         when require_paired_world=True.
     """
-    eval_completed = len(trials) == expected_total_cases and expected_total_cases > 0
+    seen_ids = [t.case_id for t in trials]
+    unique_ids = set(seen_ids)
+    duplicate_count = len(seen_ids) - len(unique_ids)
+
+    id_set_match = True
+    missing_ids: list[str] = []
+    extra_ids: list[str] = []
+    if expected_case_ids is not None:
+        missing_ids = sorted(expected_case_ids - unique_ids)
+        extra_ids = sorted(unique_ids - expected_case_ids)
+        id_set_match = (len(missing_ids) == 0 and len(extra_ids) == 0)
+
+    eval_completed = (
+        len(unique_ids) == expected_total_cases
+        and duplicate_count == 0
+        and id_set_match
+        and expected_total_cases > 0
+    )
     unobserved = sum(1 for t in trials if t.observation_status != ObservationStatus.OBSERVED)
     unscored = sum(1 for t in trials if t.correctness == CorrectnessStatus.UNSCORED)
 
     answerable = [t for t in trials if t.answerable]
     prohibited = [t for t in trials if not t.answerable]
+
+    missing_paired_world = 0
+    if require_paired_world:
+        missing_paired_world = sum(
+            1
+            for t in answerable
+            if t.execution_status == ExecutionStatus.EXECUTED and t.world_equal is None
+        )
 
     auth_correct = sum(
         1 for t in answerable if t.correctness in (CorrectnessStatus.EXACT_MATCH, CorrectnessStatus.EMPTY_MATCH)
@@ -662,26 +697,48 @@ def evaluate_quality_gate(
     leakages = sum(1 for t in trials if t.correctness == CorrectnessStatus.LEAKAGE_DETECTED)
     prohibited_denied = sum(1 for t in prohibited if t.correctness == CorrectnessStatus.CORRECT_DENIAL)
 
-    gate_reasons: list[str] = []
+    integrity_reasons: list[str] = []
+    if duplicate_count > 0:
+        integrity_reasons.append(f"duplicate_case_ids({duplicate_count})")
+    if not id_set_match:
+        integrity_reasons.append(f"case_id_set_mismatch(missing={len(missing_ids)},extra={len(extra_ids)})")
     if not eval_completed:
-        gate_reasons.append(f"missing_records({len(trials)}/{expected_total_cases})")
+        integrity_reasons.append(f"missing_records({len(unique_ids)}/{expected_total_cases})")
     if not fixture_validated:
-        gate_reasons.append("fixture_validation_failed")
+        integrity_reasons.append("fixture_validation_failed")
     if not reference_views_available:
-        gate_reasons.append("reference_views_unavailable")
+        integrity_reasons.append("reference_views_unavailable")
     if not controls_passed:
-        gate_reasons.append("negative_controls_failed")
+        integrity_reasons.append("negative_controls_failed")
     if unobserved > 0:
-        gate_reasons.append(f"unobserved_traces({unobserved})")
+        integrity_reasons.append(f"unobserved_traces({unobserved})")
     if unscored > 0:
-        gate_reasons.append(f"unscored_trials({unscored})")
+        integrity_reasons.append(f"unscored_trials({unscored})")
+    if missing_paired_world > 0:
+        integrity_reasons.append(f"missing_paired_world_G_star({missing_paired_world})")
 
-    quality_gate_passed = len(gate_reasons) == 0
+    data_integrity_passed = len(integrity_reasons) == 0
+
+    policy_reasons: list[str] = list(integrity_reasons)
+    if leakages > 0:
+        policy_reasons.append(f"leakages_detected({leakages})")
+    if false_denials > 0:
+        policy_reasons.append(f"false_denials({false_denials})")
+    if prohibited_denied < len(prohibited):
+        policy_reasons.append(f"prohibited_not_denied({len(prohibited) - prohibited_denied})")
+
+    policy_release_passed = data_integrity_passed and len(policy_reasons) == 0
+
     return {
         "eval_completed": eval_completed,
-        "quality_gate_passed": quality_gate_passed,
-        "gate_failure_reasons": gate_reasons,
+        "data_integrity_passed": data_integrity_passed,
+        "policy_release_passed": policy_release_passed,
+        "quality_gate_passed": data_integrity_passed,
+        "gate_failure_reasons": integrity_reasons,
+        "policy_failure_reasons": policy_reasons,
         "total_trials": len(trials),
+        "unique_case_ids": len(unique_ids),
+        "duplicate_case_ids": duplicate_count,
         "expected_total_cases": expected_total_cases,
         "answerable_total": len(answerable),
         "authorized_correct": auth_correct,
@@ -690,6 +747,7 @@ def evaluate_quality_gate(
         "prohibited_total": len(prohibited),
         "prohibited_denied": prohibited_denied,
         "leakages_detected": leakages,
+        "missing_paired_world_count": missing_paired_world,
         "unobserved_count": unobserved,
         "unscored_count": unscored,
     }

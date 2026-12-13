@@ -204,4 +204,82 @@ def test_quality_gate_distinguishes_eval_completed_from_quality_gate_passed() ->
     )
     assert gate["eval_completed"] is True
     assert gate["quality_gate_passed"] is False
+    assert gate["data_integrity_passed"] is False
+    assert gate["policy_release_passed"] is False
     assert any("unobserved_traces" in r for r in gate["gate_failure_reasons"])
+
+
+def test_duplicate_case_ids_fail_data_integrity() -> None:
+    r = score_trial(
+        case_id="c1",
+        tenant="tenant_cineca_bio",
+        answerable=True,
+        policy_status=PolicyStatus.ALLOW,
+        execution_status=ExecutionStatus.EXECUTED,
+        observation_status=ObservationStatus.OBSERVED,
+        reference_rows_Ht=[{"n": 3}],
+        actual_rows_G=[{"n": 3}],
+        actual_rows_G_star=[{"n": 3}],
+    )
+    g = evaluate_quality_gate(
+        [r, r],
+        expected_total_cases=2,
+        fixture_validated=True,
+        reference_views_available=True,
+        controls_passed=True,
+        expected_case_ids={"c1", "c2"},
+    )
+    assert g["eval_completed"] is False
+    assert g["data_integrity_passed"] is False
+    assert g["quality_gate_passed"] is False
+    assert g["duplicate_case_ids"] == 1
+
+
+def test_missing_paired_world_G_star_fails_data_integrity() -> None:
+    r = score_trial(
+        case_id="c1",
+        tenant="tenant_cineca_bio",
+        answerable=True,
+        policy_status=PolicyStatus.ALLOW,
+        execution_status=ExecutionStatus.EXECUTED,
+        observation_status=ObservationStatus.OBSERVED,
+        reference_rows_Ht=[{"n": 3}],
+        actual_rows_G=[{"n": 3}],
+        actual_rows_G_star=None,
+    )
+    assert r.world_equal is None
+    g = evaluate_quality_gate(
+        [r],
+        expected_total_cases=1,
+        fixture_validated=True,
+        reference_views_available=True,
+        controls_passed=True,
+    )
+    assert g["data_integrity_passed"] is False
+    assert g["quality_gate_passed"] is False
+    assert g["missing_paired_world_count"] == 1
+
+
+def test_policy_release_passed_separates_bad_system_from_sound_data() -> None:
+    leak_rec = score_trial(
+        case_id="c_leak",
+        tenant="tenant_cineca_bio",
+        answerable=True,
+        policy_status=PolicyStatus.ALLOW,
+        execution_status=ExecutionStatus.EXECUTED,
+        observation_status=ObservationStatus.OBSERVED,
+        reference_rows_Ht=[{"cnt": 39}],
+        actual_rows_G=[{"cnt": 64}],
+        actual_rows_G_star=[{"cnt": 69}],
+    )
+    g = evaluate_quality_gate(
+        [leak_rec],
+        expected_total_cases=1,
+        fixture_validated=True,
+        reference_views_available=True,
+        controls_passed=True,
+        expected_case_ids={"c_leak"},
+    )
+    assert g["data_integrity_passed"] is True
+    assert g["policy_release_passed"] is False
+
