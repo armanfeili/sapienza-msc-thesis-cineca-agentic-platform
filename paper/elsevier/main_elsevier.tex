@@ -1,0 +1,62 @@
+\documentclass[final,5p,times,twocolumn]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{definition}{Definition}
+
+\newcommand{\figpath}{../figures}
+
+\journal{Computers \& Security / Future Generation Computer Systems}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{CAP-Guard: Formal AST-Based Multi-Tenant NL-to-Cypher Rewriting, Governed MCP Execution, and Adaptive Local-SLM Orchestration for Scientific Knowledge Graphs}
+
+\author[sapienza]{Arman Feili\corref{cor1}}
+\ead{feili.2101835@studenti.uniroma1.it}
+\author[sapienza]{Valerio Venanzi}
+\author[sapienza]{Marco Raoul Marini}
+\author[cineca]{Giuseppe Melfi}
+\author[cineca]{Marco Puccini}
+
+\cortext[cor1]{Corresponding author.}
+\affiliation[sapienza]{organization={Department of Computer Science / DIET, Sapienza University of Rome},
+            city={Rome},
+            country={Italy}}
+\affiliation[cineca]{organization={CINECA -- Consorzio Interuniversitario per il Calcolo Automatico},
+            city={Casalecchio di Reno},
+            country={Italy}}
+
+\begin{abstract}
+Large Language Models (LLMs) enable domain scientists to query property-graph knowledge bases in natural language via Natural-Language-to-Cypher (NL-to-Cypher) translation and Model Context Protocol (MCP) tool invocation. However, deploying such agentic systems inside shared, multi-tenant high-performance computing (HPC) and bioinformatics environments (such as CINECA) exposes critical security and operational risks that existing frameworks fail to address jointly: destructive Cypher mutations, obfuscated procedure injection, cross-tenant data exfiltration (e.g., via \texttt{OR 1=1} precedence bypasses, anonymous nodes, or \texttt{UNION} branches), graph traversal denial-of-service (DoS), unauthorized MCP tool execution, and severe CPU contention on local Small Language Models (SLMs).
+
+We present \textbf{CAP-Guard}, a defense-in-depth security and governance architecture integrated into the CINECA Agentic Platform (CAP) and exposed through a spec-compliant JSON-RPC~2.0 MCP Security Gateway. CAP-Guard replaces fragile regex filters and costly LLM-judge guardrails with a five-layer formal Lark EBNF grammar/AST Cypher analyzer and deterministic multi-tenant query rewriter, coupled with a sub-millisecond pre-LLM prompt-injection screen and fail-closed JWT tenant-bound RBAC. We prove a formal multi-tenant non-interference invariant guaranteeing that every matched node across all \texttt{MATCH}, \texttt{OPTIONAL MATCH}, and \texttt{UNION} clauses is constrained by a parenthesized, parameterized tenant predicate.
+
+Across five benchmarks---(1) \textbf{CAP-SecBench v2.0} (200 cases + 1,000 automated grammar-fuzzed attacks) against four head-to-head baselines (\textbf{100.0\%} defense, \textbf{0.0\%} leakage, \textbf{0.0\%} FPR, \textbf{0/1,000} fuzzer escapes vs.\ 38.8\%--41.2\% defense and 50.0\% escapes for regex/naive rewriters); (2) \textbf{1,000 public \texttt{neo4j/text2cypher-2024v1} queries} across 16 schemas (\textbf{100.0\%} parse coverage, \textbf{0.0\%} non-DoS FPR, \textbf{0.53\,ms} P50); (3) dual-tenant semantic equivalence (\textbf{0 vs.\ 20} leaked rows); (4) five-stage latency ablation ($N=2{,}400$, \textbf{0.47\,ms} P50 / \textbf{0.68\,ms} P95); and (5) back-to-back \textbf{live 100-question User/Admin VPS evaluations} on \texttt{qwen2.5:0.5b} and \texttt{1.5b}---\textbf{CAP-Guard} delivers model-invariant \textbf{100.0\%} live security (\textbf{0/34} leaks, \textbf{0.20--0.36\,ms} P50), a \textbf{442--482\,MiB} RAM footprint, and \textbf{$>65\times$ speedup} via Adaptive Fast-Path routing.
+\end{abstract}
+
+\begin{keyword}
+NL-to-Cypher \sep Multi-Tenant Security \sep Abstract Syntax Tree Rewriting \sep Model Context Protocol (MCP) \sep Knowledge Graphs \sep Small Language Models \sep High-Performance Computing
+\end{keyword}
+
+\end{frontmatter}
+
+\input{../sections_body}
+
+\section*{Acknowledgments}
+The authors gratefully acknowledge CINECA (Consorzio Interuniversitario per il Calcolo Automatico) for providing the industrial bioinformatics context and technical guidance during the development of the CINECA Agentic Platform.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{../references}
+
+\end{document}

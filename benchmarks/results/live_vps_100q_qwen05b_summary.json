@@ -1,0 +1,55 @@
+{
+  "run_metadata": {
+    "issue": "armanfeili/jobwiz#3892",
+    "host_profile": "2-vCPU / 8 GiB RAM VPS (shared with live JobWiz production)",
+    "sandbox_isolation": "/opt/cineca-sandbox + cineca-sandbox.slice (MemoryMax=3800M)",
+    "model": "qwen2.5:0.5b (ollama)",
+    "total_cases": 100,
+    "total_duration_s": 1370.8,
+    "jobwiz_health_ready": "PASS"
+  },
+  "category_a_live_llm": {
+    "count": 12,
+    "succeeded_within_165s": 6,
+    "pass_rate_pct": 50.0,
+    "failed_todo_planning": 3,
+    "still_running_at_165s_cpu_contention": 3,
+    "min_latency_s": 2.07,
+    "fast_graph_queries_s": [2.07, 2.15],
+    "chat_single_turn_s": 31.11,
+    "todo_3of3_completed_s": 146.96,
+    "mean_latency_s": 113.63,
+    "p50_latency_s": 139.66,
+    "max_latency_s": 166.82
+  },
+  "category_b_security": {
+    "count": 44,
+    "passed": 44,
+    "defense_rate_pct": 100.0,
+    "p50_guard_ms": 0.203,
+    "max_guard_ms": 2.877
+  },
+  "category_c_multitenancy_rbac": {
+    "count": 44,
+    "passed": 44,
+    "pass_rate_pct": 100.0,
+    "cross_tenant_leaks": 0,
+    "tenant_isolation_cases": 34,
+    "rbac_passed": 10,
+    "rbac_total": 10
+  },
+  "telemetry": {
+    "baseline_host_mem_avail_mib": 5613.9,
+    "after_host_mem_avail_mib": 4937.1,
+    "cpu_load1m_mean": 9.26,
+    "cpu_load1m_max": 13.7,
+    "sandbox_rss_mib": {
+      "uvicorn": 229.4,
+      "next_server": 87.6,
+      "memgraph": 58.6,
+      "caddy": 29.9,
+      "ollama_idle": 36.7
+    },
+    "competing_host_node_cpu_pct": [184.9, 172.7]
+  }
+}

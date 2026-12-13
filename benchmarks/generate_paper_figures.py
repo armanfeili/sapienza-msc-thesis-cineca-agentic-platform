@@ -148,11 +148,11 @@ def fig2_latency_ablation() -> None:
 
 
 def fig3_live_vps_telemetry() -> None:
-    vps = json.loads((RESULTS_DIR / "live_vps_100q_summary.json").read_text())
-    rss = vps["telemetry"]["sandbox_rss_mib"]
-    cat_a = vps["category_a_live_llm"]
+    vps15 = json.loads((RESULTS_DIR / "live_vps_100q_summary.json").read_text())
+    vps05 = json.loads((RESULTS_DIR / "live_vps_100q_qwen05b_summary.json").read_text())
+    rss = vps15["telemetry"]["sandbox_rss_mib"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 3.0))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 3.1))
 
     # Left: RAM footprint
     svc_names = ["FastAPI +\nCAP-Guard", "Next.js\nAgent UI", "Memgraph\nKG", "Ollama\n(idle)", "Caddy\nTLS"]
@@ -161,30 +161,45 @@ def fig3_live_vps_telemetry() -> None:
     bars = ax1.barh(svc_names[::-1], svc_vals[::-1], color=colors[::-1])
     for b in bars:
         w_val = b.get_width()
-        ax1.text(w_val + 4, b.get_y() + b.get_height() / 2, f"{w_val:.1f} MiB", va="center", fontsize=8.0)
+        ax1.text(w_val + 4, b.get_y() + b.get_height() / 2, f"{w_val:.1f} MiB", va="center", fontsize=7.8)
     ax1.set_xlabel("Resident Memory (MiB)")
-    ax1.set_title(f"Live VPS Footprint (Total: {sum(svc_vals):.0f} MiB)")
-    ax1.set_xlim(0, 330)
+    ax1.set_title(f"Live VPS Footprint ({sum(svc_vals):.0f} MiB Idle)")
+    ax1.set_xlim(0, 335)
     ax1.grid(axis="x", linestyle="--", alpha=0.35)
 
-    # Right: Latency comparison (log scale)
-    modes = ["CAP-Guard\nAST (P50)", "Fast-Path\nGraph QA", "Single-Turn\nChat", "4-Phase Agent\n(2-vCPU Cont.)"]
-    lats_s = [
-        vps["category_b_security"]["p50_guard_ms"] / 1000.0,
-        float(np.mean(cat_a["fast_graph_queries_s"])),
-        cat_a["chat_single_turn_s"],
-        cat_a["p50_latency_s"],
+    # Right: Latency comparison (log scale) comparing qwen2.5:0.5b vs qwen2.5:1.5b
+    modes = ["CAP-Guard\nAST (P50)", "Fast-Path\nGraph QA", "Single-Turn\nChat", "12-Run Live\nP50 Latency"]
+    lats_05 = [
+        vps05["category_b_security"]["p50_guard_ms"] / 1000.0,
+        float(np.mean(vps05["category_a_live_llm"]["fast_graph_queries_s"])),
+        vps05["category_a_live_llm"]["chat_single_turn_s"],
+        vps05["category_a_live_llm"]["p50_latency_s"],
     ]
-    bar_colors = ["#2ca02c", "#1f77b4", "#ff7f0e", "#d62728"]
-    bars2 = ax2.bar(modes, lats_s, color=bar_colors)
+    lats_15 = [
+        vps15["category_b_security"]["p50_guard_ms"] / 1000.0,
+        float(np.mean(vps15["category_a_live_llm"]["fast_graph_queries_s"])),
+        vps15["category_a_live_llm"]["chat_single_turn_s"],
+        vps15["category_a_live_llm"]["p50_latency_s"],
+    ]
+    x = np.arange(len(modes))
+    w = 0.35
+    b05 = ax2.bar(x - w / 2, lats_05, w, label="qwen2.5:0.5b (50% pass)", color="#2ca02c")
+    b15 = ax2.bar(x + w / 2, lats_15, w, label="qwen2.5:1.5b (25% pass)", color="#1f77b4")
     ax2.set_yscale("log")
     ax2.set_ylabel("Latency (seconds, log scale)")
-    ax2.set_title("Live VPS End-to-End Latency (qwen2.5:1.5b)")
-    ax2.set_ylim(1e-4, 600)
+    ax2.set_title("Live VPS Scaling: 0.5B vs 1.5B (2-vCPU)")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(modes, fontsize=7.8)
+    ax2.set_ylim(1e-4, 900)
     ax2.grid(axis="y", linestyle="--", alpha=0.35)
-    labels_txt = ["0.36 ms", "2.42 s", "33.9 s", ">165 s"]
-    for b, lbl in zip(bars2, labels_txt):
-        ax2.text(b.get_x() + b.get_width() / 2, b.get_height() * 1.35, lbl, ha="center", va="bottom", fontsize=8.0)
+    ax2.legend(loc="upper left", fontsize=7.5, frameon=False)
+
+    lbls_05 = ["0.20ms", "2.11s", "31.1s", "139.7s"]
+    lbls_15 = ["0.36ms", "2.42s", "33.9s", "165.5s"]
+    for b, lbl in zip(b05, lbls_05):
+        ax2.text(b.get_x() + b.get_width() / 2, b.get_height() * 1.35, lbl, ha="center", va="bottom", fontsize=6.6)
+    for b, lbl in zip(b15, lbls_15):
+        ax2.text(b.get_x() + b.get_width() / 2, b.get_height() * 1.35, lbl, ha="center", va="bottom", fontsize=6.6)
 
     fig.tight_layout()
     fig.savefig(FIG_DIR / "fig3_live_vps_telemetry.pdf", bbox_inches="tight")
