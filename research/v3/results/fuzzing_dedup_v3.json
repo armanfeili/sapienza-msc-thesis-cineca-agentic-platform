@@ -1,0 +1,25 @@
+{
+  "version": "3.0.0",
+  "historical_pilot_audit": {
+    "total_draws": 1000,
+    "distinct_strings": 343,
+    "duplicates": 657,
+    "note": "Retired as competitive claim; replaced by deduplicated 500-unique-query stress suite below."
+  },
+  "dedup_stress_suite": {
+    "seed": 2026,
+    "total_unique_inputs": 500,
+    "duplicates": 0,
+    "family_counts": {
+      "obfuscated_write": 100,
+      "unsafe_call": 100,
+      "cross_tenant_rewrite": 100,
+      "cross_tenant_block": 100,
+      "resource_dos": 100
+    },
+    "cap_guard_escapes": 0,
+    "cap_guard_escape_rate_pct": 0.0,
+    "family_escapes": {},
+    "input_corpus_sha256": "5f61812fd21db5e98e4ab20441958b824de69fc9ec086ae1c89eaccba741d75c"
+  }
+}

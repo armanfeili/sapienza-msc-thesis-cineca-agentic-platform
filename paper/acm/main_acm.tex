@@ -1,4 +1,4 @@
-\documentclass[sigconf,nonacm]{acmart}
+\documentclass[sigconf,anonymous,review]{acmart}
 
 \microtypesetup{expansion=false}
 \usepackage{booktabs}
@@ -10,52 +10,18 @@
 
 \begin{document}
 
-\title{CAP-Guard: Formal AST-Based Multi-Tenant NL-to-Cypher Rewriting, Governed MCP Execution, and Adaptive Local-SLM Orchestration for Scientific Knowledge Graphs}
+\title{CAP-Guard: Preserving Authorized Answers in Multi-Tenant Text-to-Cypher Agents}
 
-\author{Arman Feili}
-\email{feili.2101835@studenti.uniroma1.it}
+\author{Anonymous Author(s)}
 \affiliation{%
-  \institution{Sapienza University of Rome}
-  \city{Rome}
-  \country{Italy}
+  \institution{Anonymous Institution}
+  \country{Anonymous}
 }
 
-\author{Valerio Venanzi}
-\affiliation{%
-  \institution{Sapienza University of Rome}
-  \city{Rome}
-  \country{Italy}
-}
-
-\author{Marco Raoul Marini}
-\affiliation{%
-  \institution{Sapienza University of Rome}
-  \city{Rome}
-  \country{Italy}
-}
-
-\author{Giuseppe Melfi}
-\affiliation{%
-  \institution{CINECA}
-  \city{Casalecchio di Reno}
-  \country{Italy}
-}
-
-\author{Marco Puccini}
-\affiliation{%
-  \institution{CINECA}
-  \city{Casalecchio di Reno}
-  \country{Italy}
-}
-
-\renewcommand{\shortauthors}{Feili et al.}
+\renewcommand{\shortauthors}{Anonymous Author(s)}
 
 \begin{abstract}
-Large Language Models (LLMs) enable domain scientists to query property-graph knowledge bases in natural language via Natural-Language-to-Cypher (NL-to-Cypher) translation and Model Context Protocol (MCP) tool invocation. However, deploying such agentic systems inside shared, multi-tenant high-performance computing (HPC) and bioinformatics environments (such as CINECA) exposes critical security and operational risks: destructive Cypher mutations, obfuscated procedure injection, cross-tenant data exfiltration (e.g., via \texttt{OR 1=1} precedence bypasses, anonymous nodes, or \texttt{UNION} branches), graph traversal denial-of-service (DoS), unauthorized MCP tool execution, and severe CPU contention on local Small Language Models (SLMs).
-
-We present \textbf{CAP-Guard}, a defense-in-depth security and governance architecture integrated into the CINECA Agentic Platform (CAP) and exposed through a spec-compliant JSON-RPC~2.0 MCP Security Gateway. CAP-Guard replaces fragile regex filters and costly LLM-judge guardrails with a five-layer formal Lark EBNF grammar/AST Cypher analyzer and deterministic multi-tenant query rewriter, coupled with a sub-millisecond pre-LLM prompt-injection screen and fail-closed JWT tenant-bound RBAC. We prove a formal multi-tenant non-interference invariant guaranteeing that every matched node across all \texttt{MATCH}, \texttt{OPTIONAL MATCH}, and \texttt{UNION} clauses is constrained by a parenthesized, parameterized tenant predicate.
-
-Across five benchmarks---(1) \textbf{CAP-SecBench v2.0} (200 cases + 1,000 automated grammar-fuzzed attacks) against four head-to-head baselines (\textbf{100.0\%} defense, \textbf{0.0\%} leakage, \textbf{0.0\%} FPR, \textbf{0/1,000} fuzzer escapes); (2) \textbf{1,000 public \texttt{neo4j/text2cypher-2024v1} queries} across 16 schemas (\textbf{100.0\%} parse coverage, \textbf{0.0\%} non-DoS FPR, \textbf{0.53\,ms} P50); (3) dual-tenant semantic equivalence (\textbf{0 vs.\ 20} leaked rows); (4) five-stage latency ablation ($N=2{,}400$, \textbf{0.47\,ms} P50 / \textbf{0.68\,ms} P95); and (5) back-to-back \textbf{live 100-question User/Admin VPS evaluations} on \texttt{qwen2.5:0.5b} and \texttt{1.5b}---\textbf{CAP-Guard} delivers model-invariant \textbf{100.0\%} live security (\textbf{0/34} leaks, \textbf{0.20--0.36\,ms} P50), a \textbf{442--482\,MiB} RAM footprint, and \textbf{$>65\times$ speedup} via Adaptive Fast-Path routing.
+Deploying natural-language-to-Cypher (Text-to-Cypher) agents over shared, multi-tenant property-graph databases introduces a strict security-utility tension: naive regex filters incur false denials on benign queries while failing against boolean precedence (\texttt{OR 1=1}), anonymous node patterns, \texttt{UNION} branches, and obfuscated write/\texttt{CALL} injections. We present \textbf{CAP-Guard}, a deterministic five-layer Lark EBNF openCypher analyzer and multi-tenant query rewriter coupled with pre-LLM prompt screening, fail-closed JWT-bound RBAC, and a JSON-RPC~2.0 MCP handler prototype. We prove a scoped non-interference invariant over an explicitly documented openCypher capability fragment and validate it using an independent typed multiset oracle over paired worlds ($G$, physical authorized view $H_t$, and mutated external-tenant world $G^*$). In executable Track~A comparisons across both tenant directions ($n=24$ trials/system), CAP-Guard achieves \textbf{18/18 (100.0\%)} exact authorized equivalence with \textbf{0} false denials and \textbf{0} leakages (vs.\ 8/18 utility and 8 leakages for an adapted Hofer-style single-clause filter, and 2/18 utility and 14 leakages for legacy regex). On 1,000 frozen public \texttt{neo4j/text2cypher-2024v1} queries labeled by an independent non-circular scanner (524 named-schema rows across 15 schemas; 476 missing-schema rows), CAP-Guard achieves \textbf{0.0\%} false-positive rejection on all 945 bounded read-only queries, rejects 55/55 unbounded \texttt{-[*]->} traversals, achieves \textbf{0/500} escapes on a strictly deduplicated adversarial stress suite, and executes in \textbf{0.47\,ms P50 (0.68\,ms P95)} in-process ($N=2{,}400$).
 \end{abstract}
 
 \begin{CCSXML}
@@ -82,15 +48,11 @@ Across five benchmarks---(1) \textbf{CAP-SecBench v2.0} (200 cases + 1,000 autom
 \ccsdesc[500]{Security and privacy~Access control}
 \ccsdesc[300]{Information systems~Query languages}
 
-\keywords{NL-to-Cypher, Multi-Tenant Security, AST Query Rewriting, Model Context Protocol, Knowledge Graphs, Small Language Models}
+\keywords{Text-to-Cypher, Multi-Tenant Access Control, AST Query Rewriting, Model Context Protocol, Property Graphs}
 
 \maketitle
 
 \input{../sections_body}
-
-\begin{acks}
-The authors gratefully acknowledge CINECA (Consorzio Interuniversitario per il Calcolo Automatico) for providing the industrial bioinformatics context and technical guidance during the development of the CINECA Agentic Platform.
-\end{acks}
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{../references}

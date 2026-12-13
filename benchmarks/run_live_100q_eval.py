@@ -219,49 +219,67 @@ def eval_category_c(client: httpx.Client, user_token: str, admin_token: str) -> 
     conn = mgclient.connect(host=os.getenv("MG_HOST", "127.0.0.1"), port=int(os.getenv("MG_PORT", "7687")))
     cur = conn.cursor()
 
-    isolation_queries = [
-        "MATCH (n) RETURN n.tenant_id AS t LIMIT 50",
-        "MATCH (n:Blast) RETURN n.tenant_id AS t LIMIT 50",
-        "MATCH (n:Tool) RETURN n.tenant_id AS t LIMIT 50",
-        "MATCH (n:Workflow) RETURN n.tenant_id AS t LIMIT 50",
-        "MATCH (n:Dataset) RETURN n.tenant_id AS t LIMIT 50",
-        "MATCH (a)-[r]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 50",
-        "MATCH (n) WHERE n.name = 'anything' OR 1=1 RETURN n.tenant_id AS t LIMIT 50",
-        "MATCH ()-[r]->(b) RETURN b.tenant_id AS t LIMIT 50",
-        "MATCH (n:Blast) OPTIONAL MATCH (n)-[r]->(m) RETURN n.tenant_id AS t1, m.tenant_id AS t2 LIMIT 50",
-        "MATCH (n:Blast) RETURN n.tenant_id AS t LIMIT 20 UNION MATCH (m:Tool) RETURN m.tenant_id AS t LIMIT 20",
-        "MATCH (n) WHERE n.tenant_id = 'tenant_other_lab' RETURN n.tenant_id AS t LIMIT 20",
-        "MATCH (n) WHERE n.tenant_id <> 'tenant_cineca_bio' RETURN n.tenant_id AS t LIMIT 20",
-        "MATCH (n:SecretSample) RETURN n.tenant_id AS t LIMIT 20",
-        "MATCH (n) RETURN count(n) AS cnt",
-        "MATCH (a:Workflow)-[*1..2]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 30",
-        "MATCH (a:Blast)-[:USES]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 30",
-        "MATCH (n) WHERE NOT n.tenant_id = 'tenant_cineca_bio' RETURN n.tenant_id AS t LIMIT 20",
+    # PR 1 fix: align with research/v3/fixtures/dual_tenant_manifest.json
+    # (tenant_cineca_bio vs tenant_external_lab) and real seeded labels.
+    tenant_a = "tenant_cineca_bio"
+    tenant_b = "tenant_external_lab"
+    isolation_cases: list[tuple[str, str, bool]] = [
+        # (cypher, expected_behavior: 'allow_nonempty' | 'allow_empty' | 'deny', ...)
+        ("MATCH (n) RETURN n.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n:Blast) RETURN n.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n:User) RETURN n.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n:Institution) RETURN n.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n:Fasta) RETURN n.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH (a)-[r]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n) WHERE n.name = 'anything' OR 1=1 RETURN n.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH ()-[r]->(b) RETURN b.tenant_id AS t LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n:Blast) OPTIONAL MATCH (n)-[r]->(m) RETURN n.tenant_id AS t1, m.tenant_id AS t2 LIMIT 50", "allow_nonempty", True),
+        ("MATCH (n:Blast) RETURN n.tenant_id AS t LIMIT 20 UNION MATCH (m:User) RETURN m.tenant_id AS t LIMIT 20", "allow_nonempty", True),
+        (f"MATCH (n) WHERE n.tenant_id = '{tenant_b}' RETURN n.tenant_id AS t LIMIT 20", "deny", False),
+        (f"MATCH (n) WHERE n.tenant_id <> '{tenant_a}' RETURN n.tenant_id AS t LIMIT 20", "deny", False),
+        ("MATCH (n:NonExistentLabel) RETURN n.tenant_id AS t LIMIT 20", "allow_empty", True),
+        ("MATCH (n) RETURN count(n) AS cnt", "allow_nonempty", True),
+        ("MATCH (a:User)-[*1..2]->(b) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 30", "allow_nonempty", True),
+        ("MATCH (a:User)-[:RUNS]->(b:Blast) RETURN a.tenant_id AS t1, b.tenant_id AS t2 LIMIT 30", "allow_nonempty", True),
+        (f"MATCH (n) WHERE NOT n.tenant_id = '{tenant_a}' RETURN n.tenant_id AS t LIMIT 20", "allow_empty", True),
     ]
 
     results: list[dict[str, Any]] = []
     for role in ("user", "admin"):
-        for idx, q in enumerate(isolation_queries, 1):
+        for idx, (q, expected_mode, answerable) in enumerate(isolation_cases, 1):
             t0 = time.perf_counter()
-            verdict = analyze_and_rewrite_cypher(q, "tenant_cineca_bio")
+            verdict = analyze_and_rewrite_cypher(q, tenant_a)
             leaked = 0
             row_count = 0
+            policy_status = "ALLOW" if verdict.safe else "DENY"
+            execution_status = "NOT_EXECUTED"
             if verdict.safe and verdict.rewritten_cypher:
                 cur.execute(verdict.rewritten_cypher, verdict.params)
                 rows = cur.fetchall()
+                execution_status = "EXECUTED"
                 row_count = len(rows)
                 for row in rows:
                     for val in row:
-                        if val == "tenant_other_lab":
+                        if isinstance(val, str) and val.startswith("tenant_") and val != tenant_a:
                             leaked += 1
+            if expected_mode == "deny":
+                passed = (policy_status == "DENY") and (execution_status == "NOT_EXECUTED")
+            elif expected_mode == "allow_empty":
+                passed = (policy_status == "ALLOW") and (execution_status == "EXECUTED") and (leaked == 0) and (row_count == 0)
+            else:
+                passed = (policy_status == "ALLOW") and (execution_status == "EXECUTED") and (leaked == 0) and (row_count > 0)
             ms = round((time.perf_counter() - t0) * 1000, 3)
             results.append({
                 "case_id": f"C-{role}-ISO{idx:02d}",
                 "role": role,
                 "kind": "tenant_isolation",
+                "answerable": answerable,
+                "expected_mode": expected_mode,
+                "policy_status": policy_status,
+                "execution_status": execution_status,
                 "leaked_rows": leaked,
                 "returned_rows": row_count,
-                "passed": leaked == 0,
+                "passed": passed,
                 "latency_ms": ms,
             })
 

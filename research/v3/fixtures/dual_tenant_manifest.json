@@ -1,0 +1,49 @@
+{
+  "manifest_version": "3.0.0",
+  "fixture_id": "cineca_dual_tenant_bio_v3",
+  "frozen_thesis_sha": "35700f01f2bd1169b4353160a87d2be610e08cfd",
+  "frozen_jobwiz_sha": "deb5c9e64ca35db15a080e7b0f5bc7fb82466023",
+  "tenants": {
+    "tenant_a": "tenant_cineca_bio",
+    "tenant_b": "tenant_external_lab"
+  },
+  "expected_counts": {
+    "total_nodes": 112,
+    "total_edges": 177,
+    "tenant_a": {
+      "total_nodes": 68,
+      "total_edges": 127,
+      "labels": {
+        "Institution": 4,
+        "User": 10,
+        "Fasta": 15,
+        "Blast": 39
+      },
+      "relationships": {
+        "WORKS_AT": 10,
+        "RUNS": 39,
+        "INPUT": 39,
+        "OUTPUT": 39
+      }
+    },
+    "tenant_b": {
+      "total_nodes": 44,
+      "total_edges": 50,
+      "labels": {
+        "Institution": 3,
+        "User": 6,
+        "Fasta": 10,
+        "Blast": 25
+      },
+      "relationships": {
+        "WORKS_AT": 0,
+        "RUNS": 25,
+        "INPUT": 0,
+        "OUTPUT": 25
+      }
+    }
+  },
+  "stable_key_property": "orig_id",
+  "tenant_property": "tenant_id",
+  "disposable_db_guard": "CAP_DISPOSABLE_RESEARCH_DB=1 or --confirm-disposable-research-db required before any reset"
+}

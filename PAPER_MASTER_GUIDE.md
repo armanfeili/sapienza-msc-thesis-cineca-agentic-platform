@@ -1,5 +1,7 @@
 # Final Paper Master Guide: `CAP-Guard` (Complete Reference for Writing & Submitting the Paper)
 
+> **[v3.0 Audit Notice — Frozen Pilot Checkpoint `35700f01`]:** All historical pilot numbers below are preserved for auditability. Before citing any metric in a journal/conference submission, consult the authoritative **[Claims-to-Evidence Ledger](research/v3/CLAIMS_LEDGER.md)** (`research/v3/claims_ledger.json`) and versioned v3 executable benchmarks (`research/v3/results/`), which audit and supersede unverified pilot claims (including the historical `tenant_external_lab` vs `tenant_other_lab` fixture bug, proxy B0/B2 scoreboards, 343/1,000 fuzzer deduplication, and Computers & Security AI scope exclusion).
+
 This single master document consolidates **every technical, architectural, bibliographic, and empirical detail** required to write, review, and submit the scientific paper derived from the CINECA Agentic Platform (`CAP-Guard`). Every number in this document was measured live and is 100% reproducible from this repository.
 
 ---

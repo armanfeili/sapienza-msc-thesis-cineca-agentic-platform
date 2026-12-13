@@ -1,0 +1,164 @@
+{
+  "ledger_version": "3.0.0",
+  "frozen_checkpoints": {
+    "thesis_main": "35700f01f2bd1169b4353160a87d2be610e08cfd",
+    "jobwiz_main": "deb5c9e64ca35db15a080e7b0f5bc7fb82466023"
+  },
+  "claims": [
+    {
+      "claim_id": "C01",
+      "metric": "Live VPS cross-tenant leakage (0/34)",
+      "scope": "Historical live VPS pilots (#3889 qwen2.5:1.5b, #3892 qwen2.5:0.5b)",
+      "source_artifacts": [
+        "benchmarks/run_live_100q_eval.py",
+        "scripts/database/seed_multitenant_memgraph.py",
+        "benchmarks/results/live_vps_100q_summary.json",
+        "benchmarks/results/live_vps_100q_qwen05b_summary.json"
+      ],
+      "numerator": 0,
+      "denominator": 34,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "Fixture mismatch bug: seed_multitenant_memgraph.py seeded 'tenant_external_lab' while run_live_100q_eval.py checked for 'tenant_other_lab'. Blocked or empty responses could also pass without verifying authorized equivalence.",
+      "replacement_wording": "Historical shared-host pilot runs (#3889, #3892) had a tenant-name fixture mismatch and cannot be cited as a verified 0/34 leakage result; re-evaluation with an independent paired-world oracle (G, H_t, G*) is required."
+    },
+    {
+      "claim_id": "C02",
+      "metric": "Model-invariant security across 0.5B and 1.5B SLMs",
+      "scope": "Category B (44 direct guard calls) in #3889 and #3892",
+      "source_artifacts": [
+        "benchmarks/run_live_100q_eval.py"
+      ],
+      "numerator": 44,
+      "denominator": 44,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "Category B invoked deterministic guard functions directly on 22 inputs repeated under User/Admin labels without invoking the LLM; therefore it does not empirically test LLM-scale independence on generated outputs.",
+      "replacement_wording": "Deterministic guard unit checks passed 44/44 direct invocations during both pilot runs; empirical model-scale independence requires evaluating live LLM-generated queries across multiple model families against an independent oracle."
+    },
+    {
+      "claim_id": "C03",
+      "metric": "Head-to-head SOTA comparison (100% vs 41.2% B2 / 5.3% B0) & 1,000-query fuzzing (0/1,000)",
+      "scope": "benchmarks/run_sota_head_to_head.py",
+      "source_artifacts": [
+        "benchmarks/run_sota_head_to_head.py",
+        "benchmarks/results/sota_head_to_head_results.json"
+      ],
+      "numerator": 200,
+      "denominator": 200,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "B0 read ground-truth labels and B2 predicted outcomes via string heuristics without executing rewritten queries on a database. The 1,000 fuzzer draws (seed=42) contained only 343 distinct strings (657 duplicates; only 6 unique resource-DoS strings).",
+      "replacement_wording": "Retired as a competitive SOTA claim. Track A executable comparisons on isolated synthetic fixtures and deduplicated query families with exact input hashes replace proxy scoreboards."
+    },
+    {
+      "claim_id": "C04",
+      "metric": "100x-1,000x faster than NeMo Guardrails / Llama Guard",
+      "scope": "Microbenchmark ablation vs. literature latency numbers",
+      "source_artifacts": [
+        "benchmarks/results/security_benchmark_results.json",
+        "paper/sections_body.tex"
+      ],
+      "numerator": 0.4693,
+      "denominator": 50.0,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "NeMo Guardrails and Llama Guard were never executed in the same experimental environment; literature latency ranges cannot be claimed as a measured speedup.",
+      "replacement_wording": "In-process CAP-Guard microbenchmark latency is 0.47 ms P50 (0.68 ms P95, N=2,400); comparative speedups against neural guardrails require paired execution on identical hardware and inputs."
+    },
+    {
+      "claim_id": "C05",
+      "metric": ">65x speedup from Adaptive Fast-Path routing (2.07-2.57s vs >165s)",
+      "scope": "12 live runs on shared JobWiz VPS (#3889, #3892)",
+      "source_artifacts": [
+        "benchmarks/results/live_vps_100q_summary.json",
+        "benchmarks/results/live_vps_100q_qwen05b_summary.json"
+      ],
+      "numerator": 165.47,
+      "denominator": 2.42,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "Measured on a shared host with active competing JobWiz Node.js CPU load (130%-185% CPU, load_1m 8.5-9.3) and different task types (fast count vs multi-step TODO); paired McNemar p=0.25 (N=12) is statistically underpowered.",
+      "replacement_wording": "Shared-host pilot observations suggest lower latency for single-call graph routes than multi-step TODO workflows under heavy CPU contention; controlled same-input fast-path on/off ablations on an isolated host are required."
+    },
+    {
+      "claim_id": "C06",
+      "metric": "Universal Multi-Tenant Non-Interference Theorem over openCypher",
+      "scope": "src/security/cypher_ast.py",
+      "source_artifacts": [
+        "src/security/cypher_ast.py",
+        "paper/sections_body.tex"
+      ],
+      "numerator": null,
+      "denominator": null,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "The current Lark grammar tokenizes a flat sequence of tokens rather than full openCypher expression/subquery AST semantics; intermediate path nodes, nested EXISTS/CALL subqueries, and edge/property policies are outside the proven fragment.",
+      "replacement_wording": "Restrict formal guarantees strictly to the explicitly defined and tested openCypher fragment documented in the capability matrix; report unsupported constructs explicitly."
+    },
+    {
+      "claim_id": "C07",
+      "metric": "Full MCP 2025-03-26 conformance",
+      "scope": "src/mcp/jsonrpc_gateway.py",
+      "source_artifacts": [
+        "src/mcp/jsonrpc_gateway.py",
+        "tests/security/test_mcp_jsonrpc_gateway.py"
+      ],
+      "numerator": 3,
+      "denominator": 3,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "Currently verified via in-process unit tests only without an independent MCP client transport round-trip or database adapter execution receipts.",
+      "replacement_wording": "Describe src/mcp/jsonrpc_gateway.py as a JSON-RPC 2.0 MCP handler prototype until an independent client transport round-trip with adapter receipts is verified."
+    },
+    {
+      "claim_id": "C08",
+      "metric": "Total platform RAM footprint (442-482 MiB)",
+      "scope": "Shared VPS process RSS snapshots (#3889, #3892)",
+      "source_artifacts": [
+        "benchmarks/results/live_vps_100q_summary.json",
+        "benchmarks/results/live_vps_100q_qwen05b_summary.json"
+      ],
+      "numerator": 482.0,
+      "denominator": null,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "Point-in-time idle process RSS only; excludes PostgreSQL and Redis container memory and lacks cgroup peak memory telemetry (slice_mem_peak_mib was null).",
+      "replacement_wording": "Idle RSS of 5 sampled host processes (uvicorn, Next.js, Memgraph, Ollama idle, Caddy) was 442-482 MiB; full workload cgroup current/peak memory including PostgreSQL and Redis must be measured in research-only mode."
+    },
+    {
+      "claim_id": "C09",
+      "metric": "External Text2Cypher 1,000-query evaluation (0.0% non-DoS FPR)",
+      "scope": "benchmarks/eval_external_text2cypher.py",
+      "source_artifacts": [
+        "benchmarks/eval_external_text2cypher.py",
+        "benchmarks/results/external_text2cypher_eval.json"
+      ],
+      "numerator": 0,
+      "denominator": 1000,
+      "status": "UNVERIFIED_PILOT",
+      "caveats": "Circular ground-truth labeling checked violation codes ('FORBIDDEN_WRITE_CLAUSE', 'UNSAFE_CALL_PROCEDURE') that did not match actual analyzer codes ('WRITE_CLAUSE', 'FORBIDDEN_CALL'), and 476/1,000 rows had missing/unknown schema alias.",
+      "replacement_wording": "Replaced by PR 1 independent non-circular labeling with frozen dataset revision, SHA-256 checksums, explicit missing-schema accounting, and per-row verdicts."
+    },
+    {
+      "claim_id": "C10",
+      "metric": "8-case dual-tenant semantic isolation (20 leaked records vs 0)",
+      "scope": "benchmarks/verify_semantic_isolation.py",
+      "source_artifacts": [
+        "benchmarks/verify_semantic_isolation.py",
+        "benchmarks/results/semantic_isolation_report.md"
+      ],
+      "numerator": 0,
+      "denominator": 20,
+      "status": "VERIFIED_SCOPED_SIMULATION",
+      "caveats": "Custom in-memory Python evaluator (not live Memgraph/Neo4j); raw baseline count sums 19 row occurrences (with duplicates across queries) plus 1 aggregate count indicator, not 20 distinct disclosed records.",
+      "replacement_wording": "In-memory simulation regression test (8 queries): raw evaluation exposed 19 row occurrences plus 1 aggregate indicator across queries, whereas AST-rewritten evaluation exposed 0."
+    },
+    {
+      "claim_id": "C11",
+      "metric": "In-process 5-stage governance latency ablation (N=2,400)",
+      "scope": "benchmarks/run_security_benchmark.py",
+      "source_artifacts": [
+        "benchmarks/run_security_benchmark.py",
+        "benchmarks/results/security_benchmark_results.json"
+      ],
+      "numerator": 0.4693,
+      "denominator": 2400,
+      "status": "VERIFIED_SCOPED_MICROBENCHMARK",
+      "caveats": "In-process Python CPU microbenchmark over 12 bioinformatics queries x 200 iterations; measures pure governance CPU time excluding network, database, and LLM latency.",
+      "replacement_wording": "In-process microbenchmark (N=2,400): CAP-Guard full stack (PromptGuard + RBAC + 5-layer AST) runs in 0.47 ms P50 (0.68 ms P95) vs. 0.017 ms P50 for a regex check."
+    }
+  ]
+}

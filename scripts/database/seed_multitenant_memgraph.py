@@ -17,7 +17,9 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 import sys
 
 from gqlalchemy import Memgraph
@@ -102,14 +104,35 @@ def seed_memgraph(host: str = "127.0.0.1", port: int = 7687) -> dict[str, int]:
 
     counts = {
         "total_nodes": list(mg.execute_and_fetch("MATCH (n) RETURN count(n) AS c"))[0]["c"],
+        "total_edges": list(mg.execute_and_fetch("MATCH ()-[r]->() RETURN count(r) AS c"))[0]["c"],
+        "tenant_a_nodes": list(mg.execute_and_fetch("MATCH (n {tenant_id: $t}) RETURN count(n) AS c", {"t": ta}))[0]["c"],
+        "tenant_b_nodes": list(mg.execute_and_fetch("MATCH (n {tenant_id: $t}) RETURN count(n) AS c", {"t": tb}))[0]["c"],
         "tenant_a_blast": list(mg.execute_and_fetch("MATCH (b:Blast {tenant_id: $t}) RETURN count(b) AS c", {"t": ta}))[0]["c"],
         "tenant_b_blast": list(mg.execute_and_fetch("MATCH (b:Blast {tenant_id: $t}) RETURN count(b) AS c", {"t": tb}))[0]["c"],
     }
+    manifest_path = Path("research/v3/fixtures/dual_tenant_manifest.json")
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        exp = manifest["expected_counts"]
+        assert counts["total_nodes"] == exp["total_nodes"], f"total_nodes mismatch: {counts}"
+        assert counts["total_edges"] == exp["total_edges"], f"total_edges mismatch: {counts}"
+        assert counts["tenant_a_nodes"] == exp["tenant_a"]["total_nodes"], f"tenant_a_nodes mismatch: {counts}"
+        assert counts["tenant_b_nodes"] == exp["tenant_b"]["total_nodes"], f"tenant_b_nodes mismatch: {counts}"
+        assert counts["tenant_a_blast"] == exp["tenant_a"]["labels"]["Blast"], f"tenant_a_blast mismatch: {counts}"
+        assert counts["tenant_b_blast"] == exp["tenant_b"]["labels"]["Blast"], f"tenant_b_blast mismatch: {counts}"
     return counts
 
 
 if __name__ == "__main__":
+    if (
+        "--confirm-disposable-research-db" not in sys.argv
+        and os.getenv("CAP_DISPOSABLE_RESEARCH_DB") != "1"
+    ):
+        raise SystemExit(
+            "Refusing to clear Memgraph without --confirm-disposable-research-db "
+            "or CAP_DISPOSABLE_RESEARCH_DB=1 (protects shared/owner data)."
+        )
     host = os.getenv("MG_HOST", "127.0.0.1")
     port = int(os.getenv("MG_PORT", "7687"))
     res = seed_memgraph(host=host, port=port)
-    print("Seeded Memgraph successfully:", res)
+    print("Seeded & validated Memgraph successfully:", res)

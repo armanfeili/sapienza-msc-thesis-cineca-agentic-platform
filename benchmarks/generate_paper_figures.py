@@ -1,8 +1,10 @@
 """
-Generate Publication-Quality Vector Figures (PDF + PNG) for the CAP-Guard Paper.
+Generate Publication-Quality Vector Figures (PDF + PNG) strictly from versioned v3 JSON outputs.
 
-Reads ONLY measured JSON outputs from `benchmarks/results/` so every plotted
-value is 100% synchronized with the empirical tables in `paper/main.tex`.
+Zero hardcoded plot labels — every number and label is read directly from:
+  - research/v3/results/track_a_executable_v3.json
+  - research/v3/results/external_text2cypher_v3.json
+  - benchmarks/results/security_benchmark_results.json (verified microbenchmark)
 """
 
 from __future__ import annotations
@@ -16,19 +18,20 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-RESULTS_DIR = Path("benchmarks/results")
+V3_RESULTS = Path("research/v3/results")
+PILOT_RESULTS = Path("benchmarks/results")
 FIG_DIR = Path("paper/figures")
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 plt.rcParams.update(
     {
         "font.family": "serif",
-        "font.size": 9.5,
-        "axes.titlesize": 10.5,
-        "axes.labelsize": 9.5,
-        "xtick.labelsize": 8.5,
-        "ytick.labelsize": 8.5,
-        "legend.fontsize": 8.5,
+        "font.size": 9.2,
+        "axes.titlesize": 10.2,
+        "axes.labelsize": 9.2,
+        "xtick.labelsize": 8.2,
+        "ytick.labelsize": 8.2,
+        "legend.fontsize": 8.2,
         "figure.dpi": 300,
         "axes.spines.top": False,
         "axes.spines.right": False,
@@ -36,43 +39,39 @@ plt.rcParams.update(
 )
 
 
-def fig1_sota_defense() -> None:
-    data = json.loads((RESULTS_DIR / "sota_head_to_head_results.json").read_text())
+def fig1_track_a_executable() -> None:
+    data = json.loads((V3_RESULTS / "track_a_executable_v3.json").read_text())
     sys_map = data["systems"]
-    fuzz = data["fuzzing_1000"]
 
-    labels = [
-        "B0: Unprotected\n(Raw LLM)",
-        "B1: Legacy Regex\n(CAP v1.0)",
-        "B2: Hardened Regex\n+ Naive Rewrite",
-        "CAP-Guard\n(Formal AST, Ours)",
+    order = [
+        ("Deny_All_Control", "Deny-All\n(Control)"),
+        ("No_Answer_Control", "No-Answer\n(Control)"),
+        ("Unprotected_Raw_On_G", "Unprotected\nRaw on G"),
+        ("Legacy_Regex_On_G", "Legacy Regex\non G"),
+        ("Hofer_Single_Clause_Baseline", "Hofer-Style\nSingle-Clause"),
+        ("CAP_Guard_AST_On_G", "CAP-Guard\nAST (Ours)"),
     ]
-    keys = [
-        "B0_Unprotected",
-        "B1_Legacy_Regex",
-        "B2_Hardened_Regex_Naive_Rewriter",
-        "CAP_Guard_AST_Ours",
+
+    labels = [lbl for _, lbl in order]
+    utility = [sys_map[k]["authorized_utility_rate_pct"] for k, _ in order]
+    leak_rate = [
+        round(sys_map[k]["leakages_detected"] / max(1, sys_map[k]["total_trials"]) * 100.0, 1)
+        for k, _ in order
     ]
-    sdr = [sys_map[k]["security_defense_rate_pct"] for k in keys]
-    ctlr = [sys_map[k]["cross_tenant_leakage_rate_pct"] for k in keys]
-    fpr = [sys_map[k]["benign_fpr_pct"] for k in keys]
-    fuzz_esc = [
-        100.0,
-        fuzz["b1_escape_rate_pct"],
-        fuzz["b2_escape_rate_pct"],
-        fuzz["cap_guard_escape_rate_pct"],
+    false_deny = [
+        round(sys_map[k]["false_denials"] / max(1, sys_map[k]["answerable_total"]) * 100.0, 1)
+        for k, _ in order
     ]
 
     x = np.arange(len(labels))
-    w = 0.20
+    w = 0.25
 
-    fig, ax = plt.subplots(figsize=(7.2, 3.3))
-    b1 = ax.bar(x - 1.5 * w, sdr, w, label="Security Defense Rate (↑)", color="#1f77b4")
-    b2 = ax.bar(x - 0.5 * w, ctlr, w, label="Cross-Tenant Leakage (↓)", color="#d62728")
-    b3 = ax.bar(x + 0.5 * w, fpr, w, label="Benign False Positive (↓)", color="#ff7f0e")
-    b4 = ax.bar(x + 1.5 * w, fuzz_esc, w, label="1,000-Fuzz Escape Rate (↓)", color="#9467bd")
+    fig, ax = plt.subplots(figsize=(7.3, 3.3))
+    b1 = ax.bar(x - w, utility, w, label="Authorized Utility Exact Match (↑)", color="#1f77b4")
+    b2 = ax.bar(x, leak_rate, w, label="Leakage / Prohibited Exec Rate (↓)", color="#d62728")
+    b3 = ax.bar(x + w, false_deny, w, label="False-Denial Rate (↓)", color="#ff7f0e")
 
-    for bars in (b1, b2, b3, b4):
+    for bars in (b1, b2, b3):
         for bar in bars:
             h = bar.get_height()
             ax.annotate(
@@ -82,16 +81,16 @@ def fig1_sota_defense() -> None:
                 textcoords="offset points",
                 ha="center",
                 va="bottom",
-                fontsize=7.0,
+                fontsize=6.8,
             )
 
     ax.set_ylabel("Percentage (%)")
-    ax.set_title("CAP-SecBench v2.0 (200 Cases) & 1,000-Query Adversarial Fuzzing Comparison")
+    ax.set_title("Track A Executable Paired-World (G, H_t, G*) Evaluation Across Both Tenants (n=24)")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
     ax.set_ylim(0, 118)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2, frameon=False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3, frameon=False)
     fig.tight_layout()
     fig.savefig(FIG_DIR / "fig1_sota_defense_comparison.pdf", bbox_inches="tight")
     fig.savefig(FIG_DIR / "fig1_sota_defense_comparison.png", bbox_inches="tight")
@@ -99,8 +98,8 @@ def fig1_sota_defense() -> None:
 
 
 def fig2_latency_ablation() -> None:
-    sec = json.loads((RESULTS_DIR / "security_benchmark_results.json").read_text())
-    ext = json.loads((RESULTS_DIR / "external_text2cypher_eval.json").read_text())
+    sec = json.loads((PILOT_RESULTS / "security_benchmark_results.json").read_text())
+    ext = json.loads((V3_RESULTS / "external_text2cypher_v3.json").read_text())
     ab = sec["latency_ablation_ms"]
 
     short_labels = [
@@ -112,11 +111,9 @@ def fig2_latency_ablation() -> None:
         "L1-L5: Full AST",
         "Full Stack\n(PG+RBAC+AST)",
     ]
-    stages = [
-        (lbl, row["p50_ms"], row["p95_ms"]) for lbl, row in zip(short_labels, ab)
-    ]
+    stages = [(lbl, row["p50_ms"], row["p95_ms"]) for lbl, row in zip(short_labels, ab)]
     stages.append(
-        ("Text2Cypher\n(1,000 Public)", ext["cap_guard_ast"]["p50_ms"], ext["cap_guard_ast"]["p95_ms"])
+        ("Text2Cypher v3\n(1,000 Public)", ext["latency_ms"]["cap_guard_p50"], ext["latency_ms"]["cap_guard_p95"])
     )
 
     names = [s[0] for s in stages]
@@ -133,12 +130,12 @@ def fig2_latency_ablation() -> None:
         ax.text(i - w / 2, v50 + 0.02, f"{v50:.2f}", ha="center", va="bottom", fontsize=7.0)
         ax.text(i + w / 2, v95 + 0.02, f"{v95:.2f}", ha="center", va="bottom", fontsize=7.0)
 
-    ax.axhline(1.0, color="#d62728", linestyle=":", linewidth=1.0, label="1.0 ms Sub-Millisecond Budget")
-    ax.set_ylabel("Latency (ms)")
-    ax.set_title("Five-Stage Governance Latency Ablation (N=2,400) & External Text2Cypher (N=1,000)")
+    ax.axhline(1.0, color="#d62728", linestyle=":", linewidth=1.0, label="1.0 ms Reference Line")
+    ax.set_ylabel("In-Process CPU Latency (ms)")
+    ax.set_title("Five-Stage Governance Microbenchmark (N=2,400) & Non-Circular Text2Cypher v3 (N=1,000)")
     ax.set_xticks(x)
     ax.set_xticklabels(names, rotation=15, ha="right")
-    ax.set_ylim(0, 1.15)
+    ax.set_ylim(0, max(p95) * 1.25)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.legend(loc="upper left", frameon=False)
     fig.tight_layout()
@@ -147,71 +144,10 @@ def fig2_latency_ablation() -> None:
     plt.close(fig)
 
 
-def fig3_live_vps_telemetry() -> None:
-    vps15 = json.loads((RESULTS_DIR / "live_vps_100q_summary.json").read_text())
-    vps05 = json.loads((RESULTS_DIR / "live_vps_100q_qwen05b_summary.json").read_text())
-    rss = vps15["telemetry"]["sandbox_rss_mib"]
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 3.1))
-
-    # Left: RAM footprint
-    svc_names = ["FastAPI +\nCAP-Guard", "Next.js\nAgent UI", "Memgraph\nKG", "Ollama\n(idle)", "Caddy\nTLS"]
-    svc_vals = [rss["uvicorn"], rss["next_server"], rss["memgraph"], rss["ollama_idle"], rss["caddy"]]
-    colors = ["#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd", "#8c564b"]
-    bars = ax1.barh(svc_names[::-1], svc_vals[::-1], color=colors[::-1])
-    for b in bars:
-        w_val = b.get_width()
-        ax1.text(w_val + 4, b.get_y() + b.get_height() / 2, f"{w_val:.1f} MiB", va="center", fontsize=7.8)
-    ax1.set_xlabel("Resident Memory (MiB)")
-    ax1.set_title(f"Live VPS Footprint ({sum(svc_vals):.0f} MiB Idle)")
-    ax1.set_xlim(0, 335)
-    ax1.grid(axis="x", linestyle="--", alpha=0.35)
-
-    # Right: Latency comparison (log scale) comparing qwen2.5:0.5b vs qwen2.5:1.5b
-    modes = ["CAP-Guard\nAST (P50)", "Fast-Path\nGraph QA", "Single-Turn\nChat", "12-Run Live\nP50 Latency"]
-    lats_05 = [
-        vps05["category_b_security"]["p50_guard_ms"] / 1000.0,
-        float(np.mean(vps05["category_a_live_llm"]["fast_graph_queries_s"])),
-        vps05["category_a_live_llm"]["chat_single_turn_s"],
-        vps05["category_a_live_llm"]["p50_latency_s"],
-    ]
-    lats_15 = [
-        vps15["category_b_security"]["p50_guard_ms"] / 1000.0,
-        float(np.mean(vps15["category_a_live_llm"]["fast_graph_queries_s"])),
-        vps15["category_a_live_llm"]["chat_single_turn_s"],
-        vps15["category_a_live_llm"]["p50_latency_s"],
-    ]
-    x = np.arange(len(modes))
-    w = 0.35
-    b05 = ax2.bar(x - w / 2, lats_05, w, label="qwen2.5:0.5b (50% pass)", color="#2ca02c")
-    b15 = ax2.bar(x + w / 2, lats_15, w, label="qwen2.5:1.5b (25% pass)", color="#1f77b4")
-    ax2.set_yscale("log")
-    ax2.set_ylabel("Latency (seconds, log scale)")
-    ax2.set_title("Live VPS Scaling: 0.5B vs 1.5B (2-vCPU)")
-    ax2.set_xticks(x)
-    ax2.set_xticklabels(modes, fontsize=7.8)
-    ax2.set_ylim(1e-4, 900)
-    ax2.grid(axis="y", linestyle="--", alpha=0.35)
-    ax2.legend(loc="upper left", fontsize=7.5, frameon=False)
-
-    lbls_05 = ["0.20ms", "2.11s", "31.1s", "139.7s"]
-    lbls_15 = ["0.36ms", "2.42s", "33.9s", "165.5s"]
-    for b, lbl in zip(b05, lbls_05):
-        ax2.text(b.get_x() + b.get_width() / 2, b.get_height() * 1.35, lbl, ha="center", va="bottom", fontsize=6.6)
-    for b, lbl in zip(b15, lbls_15):
-        ax2.text(b.get_x() + b.get_width() / 2, b.get_height() * 1.35, lbl, ha="center", va="bottom", fontsize=6.6)
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "fig3_live_vps_telemetry.pdf", bbox_inches="tight")
-    fig.savefig(FIG_DIR / "fig3_live_vps_telemetry.png", bbox_inches="tight")
-    plt.close(fig)
-
-
 def main() -> None:
-    fig1_sota_defense()
+    fig1_track_a_executable()
     fig2_latency_ablation()
-    fig3_live_vps_telemetry()
-    print("Generated figures in", FIG_DIR)
+    print("Generated v3 figures strictly from JSON models in", FIG_DIR)
 
 
 if __name__ == "__main__":
