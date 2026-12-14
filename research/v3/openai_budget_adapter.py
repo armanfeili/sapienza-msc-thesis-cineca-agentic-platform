@@ -256,6 +256,7 @@ class TransactionalBudgetLedger:
                 f"Campaign identity file exists at {self.identity_path} but SQLite ledger is missing; refusing fresh init."
             )
 
+        self._allow_create = bool(allow_create)
         self.ledger_dir.mkdir(parents=True, exist_ok=True)
         self._init_and_verify_db()
 
@@ -424,6 +425,21 @@ class TransactionalBudgetLedger:
                         if ident.get("campaign_id") != stored_cid:
                             conn.execute("ROLLBACK")
                             raise BudgetLedgerCorruptionError("campaign_identity.json mismatch with SQLite ledger")
+                    elif self._allow_create:
+                        # One-time migration from v4.1 SQLite ledger (already verified intact above)
+                        self.identity_path.write_text(
+                            json.dumps(
+                                {
+                                    "campaign_id": stored_cid,
+                                    "campaign_cap_microusd": stored_ccap,
+                                    "pilot_authorization_id": stored_pid,
+                                    "pilot_cap_microusd": stored_pcap,
+                                    "migrated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                },
+                                indent=2,
+                            ),
+                            encoding="utf-8",
+                        )
                     self.campaign_cap_microusd = min(stored_ccap, self.requested_campaign_cap_microusd)
                     self.pilot_cap_microusd = min(stored_pcap, self.requested_pilot_cap_microusd)
                     self.pilot_authorization_id = stored_pid
