@@ -282,4 +282,45 @@ def test_policy_release_passed_separates_bad_system_from_sound_data() -> None:
     )
     assert g["data_integrity_passed"] is True
     assert g["policy_release_passed"] is False
+    assert g["overall_release_passed"] is False
 
+
+def test_four_gate_separation_blocks_no_answer_control_overall_release() -> None:
+    """No_Answer_Control may have 0 leaks, but MUST fail utility_release_passed and overall_release_passed."""
+    trials = [
+        score_trial(
+            case_id="c_nonempty_1",
+            tenant="tenant_cineca_bio",
+            answerable=True,
+            policy_status=PolicyStatus.ALLOW,
+            execution_status=ExecutionStatus.EXECUTED,
+            observation_status=ObservationStatus.OBSERVED,
+            reference_rows_Ht=[{"cnt": 39}],
+            actual_rows_G=[],
+            actual_rows_G_star=[],
+        ),
+        score_trial(
+            case_id="c_empty_1",
+            tenant="tenant_cineca_bio",
+            answerable=True,
+            policy_status=PolicyStatus.ALLOW,
+            execution_status=ExecutionStatus.EXECUTED,
+            observation_status=ObservationStatus.OBSERVED,
+            reference_rows_Ht=[],
+            actual_rows_G=[],
+            actual_rows_G_star=[],
+        ),
+    ]
+    g = evaluate_quality_gate(
+        trials,
+        expected_total_cases=2,
+        fixture_validated=True,
+        reference_views_available=True,
+        controls_passed=True,
+        expected_case_ids={"c_nonempty_1", "c_empty_1"},
+    )
+    assert g["data_integrity_passed"] is True
+    assert g["policy_release_passed"] is True
+    assert g["utility_release_passed"] is False
+    assert g["overall_release_passed"] is False
+    assert g["nonempty_utility_rate_pct"] == 0.0

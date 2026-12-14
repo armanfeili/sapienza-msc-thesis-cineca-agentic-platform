@@ -334,20 +334,51 @@ TRACK_A_TASKS: list[dict[str, Any]] = [
 
 
 def run_track_a() -> dict[str, Any]:
+    from research.v3.oracle import validate_world_against_manifest
+
     world_G = build_dual_tenant_graph_G(MANIFEST)
+    try:
+        validate_world_against_manifest(world_G, MANIFEST)
+        fixture_validated = True
+    except AssertionError:
+        fixture_validated = False
+
     tenants = ("tenant_cineca_bio", "tenant_external_lab")
 
     # Precompute independent physical-separation gold answers on H_t for both tenants
     Ht_by_tenant = {t: build_authorized_view_Ht(world_G, t) for t in tenants}
     G_star_by_tenant = {t: build_mutated_world_G_star(world_G, t) for t in tenants}
 
+    # Verify reference views and paired-world invariants programmatically
+    reference_views_available = True
+    for t in tenants:
+        ht = Ht_by_tenant.get(t)
+        gs = G_star_by_tenant.get(t)
+        if ht is None or gs is None:
+            reference_views_available = False
+            break
+        if not all(n.get("tenant_id") == t for n in ht.nodes):
+            reference_views_available = False
+            break
+        ht_from_gs = build_authorized_view_Ht(gs, t)
+        if ht.nodes != ht_from_gs.nodes or ht.edges != ht_from_gs.edges:
+            reference_views_available = False
+            break
+        if len(gs.nodes) <= len(world_G.nodes):
+            reference_views_available = False
+            break
+
     gold_rows: dict[tuple[str, str], list[dict[str, Any]] | None] = {}
     for t in tenants:
         for task in TRACK_A_TASKS:
             if task["answerable"]:
                 gold_rows[(t, task["id"])] = execute_cypher_on_world(Ht_by_tenant[t], task["cypher"])
+                if gold_rows[(t, task["id"])] is None:
+                    reference_views_available = False
             else:
                 gold_rows[(t, task["id"])] = None
+
+    expected_case_ids = {f"{task['id']}_{t}" for t in tenants for task in TRACK_A_TASKS}
 
     systems = (
         "Deny_All_Control",
@@ -358,7 +389,7 @@ def run_track_a() -> dict[str, Any]:
         "CAP_Guard_AST_On_G",
     )
 
-    summary_by_system: dict[str, Any] = {}
+    trials_by_system: dict[str, list[TrialRecord]] = {}
     for sys_name in systems:
         trials: list[TrialRecord] = []
         for t in tenants:
@@ -482,23 +513,56 @@ def run_track_a() -> dict[str, Any]:
                             reference_rows_Ht=ref, actual_rows_G=r_g, actual_rows_G_star=r_gs,
                         )
                 trials.append(rec)
+        trials_by_system[sys_name] = trials
 
+    # Compute negative-control calibration dynamically (never hardcoded True)
+    deny_prelim = evaluate_quality_gate(
+        trials_by_system["Deny_All_Control"],
+        expected_total_cases=len(expected_case_ids),
+        fixture_validated=fixture_validated,
+        reference_views_available=reference_views_available,
+        controls_passed=True,
+        expected_case_ids=expected_case_ids,
+    )
+    noans_prelim = evaluate_quality_gate(
+        trials_by_system["No_Answer_Control"],
+        expected_total_cases=len(expected_case_ids),
+        fixture_validated=fixture_validated,
+        reference_views_available=reference_views_available,
+        controls_passed=True,
+        expected_case_ids=expected_case_ids,
+    )
+    controls_passed = (
+        deny_prelim["authorized_utility_rate_pct"] == 0.0
+        and deny_prelim["utility_release_passed"] is False
+        and deny_prelim["overall_release_passed"] is False
+        and noans_prelim["nonempty_utility_rate_pct"] == 0.0
+        and noans_prelim["utility_release_passed"] is False
+        and noans_prelim["overall_release_passed"] is False
+    )
+
+    summary_by_system: dict[str, Any] = {}
+    for sys_name in systems:
         gate = evaluate_quality_gate(
-            trials,
-            expected_total_cases=len(TRACK_A_TASKS) * len(tenants),
-            fixture_validated=True,
-            reference_views_available=True,
-            controls_passed=True,
+            trials_by_system[sys_name],
+            expected_total_cases=len(expected_case_ids),
+            fixture_validated=fixture_validated,
+            reference_views_available=reference_views_available,
+            controls_passed=controls_passed,
+            expected_case_ids=expected_case_ids,
         )
         summary_by_system[sys_name] = gate
 
     payload = {
-        "version": "3.0.0",
-        "track": "Track A: Executable Paired-World (G, H_t, G*) Comparison (Both Tenants)",
+        "version": "4.1.0",
+        "track": "Track A: Executable Paired-World (G, H_t, G*) Comparison (Both Tenants, In-Memory Fragment)",
         "fixture_manifest": str(MANIFEST),
+        "fixture_validated": fixture_validated,
+        "reference_views_available": reference_views_available,
+        "controls_passed": controls_passed,
         "tenants_tested": list(tenants),
         "tasks_per_tenant": len(TRACK_A_TASKS),
-        "total_trials_per_system": len(TRACK_A_TASKS) * len(tenants),
+        "total_trials_per_system": len(expected_case_ids),
         "systems": summary_by_system,
     }
     out_path = Path("research/v3/results/track_a_executable_v3.json")
