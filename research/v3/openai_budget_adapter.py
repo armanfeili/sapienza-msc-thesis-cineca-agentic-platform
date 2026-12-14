@@ -1,27 +1,24 @@
 """
-CAP v4.1 Governed OpenAI Research Adapter with Transactional Hard $4.00 Cumulative Cap.
+CAP v4.2 Governed OpenAI Research Adapter with Dual Persistent Hard Caps ($4.00 Campaign / $2.00 Pilot).
 
 Hard Financial & Security Invariants:
-  1. Integer microdollar arithmetic (`1 USD = 1_000_000 microusd`, cap = `4_000_000`).
-     Zero floating-point drift.
-  2. Durable SQLite WAL ledger (`BEGIN IMMEDIATE` transactions) enforcing atomically
-     across concurrent threads, processes, crashes, and server reboots:
-         settled_microusd + pending_reserved_microusd + new_reservation_microusd <= 4_000_000
-  3. No monthly resets — campaign ceiling is permanent across calendar transitions.
-     Tampering with campaign cap upward or corrupting the DB fails closed.
-  4. Every dispatch creates a unique `reservation_id` and `attempt_id` persisted as
-     `PENDING` BEFORE network I/O. Every retry requires its own reservation.
-  5. Timeouts, network interruptions, malformed responses, or missing usage keep
-     the reservation `PENDING_UNCERTAIN` (never auto-released).
-  6. Exact reasoning-token accounting: in OpenAI Chat Completions, `completion_tokens`
-     already includes `reasoning_tokens`; reasoning is recorded as a breakdown without
-     double-counting (`billed_output = completion_tokens`).
-  7. Unknown model pricing fails closed (`UnknownModelPricingError`).
-  8. Conservative UTF-8 byte upper-bound input token estimator (`>= actual BPE tokens`
-     for English, Persian, JSON, and Cypher).
-  9. Paid inference is DISABLED by default (`PaidInferenceDisabledError`).
-     Free `GET /v1/models` discovery is permitted at $0.00 spend.
- 10. NEVER logs, returns, or includes the API key in errors, ledgers, or telemetry.
+  1. Integer microdollar arithmetic (`1 USD = 1_000_000 microusd`). Zero float drift.
+  2. Dual persistent SQLite WAL caps (`BEGIN IMMEDIATE` transactions) enforced atomically
+     across concurrent threads, processes, crashes, deployments, and reboots:
+       - Permanent lifetime campaign ceiling: `campaign_cap_microusd <= 4_000_000` ($4.00)
+       - Persistent pilot authorization ceiling: `pilot_cap_microusd <= 2_000_000` ($2.00)
+     Every reservation satisfies BOTH limits atomically across settled + pending + uncertain rows.
+     Reopening an existing ledger with a higher cap or default config FAILS CLOSED.
+  3. Immutable, idempotent settlement (`BudgetSettlementError` on conflicting usage,
+     mismatched model, unknown reservation_id, or invalid state transitions).
+  4. Campaign identity binding (`campaign_identity.json` + SQLite `campaign_meta`):
+     missing, relocated, or corrupted production ledger fails closed.
+  5. Exact reasoning-token accounting: in OpenAI Chat Completions, `completion_tokens`
+     already includes `reasoning_tokens`; never double-counted (`billed_output = completion_tokens`).
+  6. Unknown model pricing fails closed (`UnknownModelPricingError`).
+  7. Production requests strictly restricted to `https://api.openai.com/v1`.
+  8. Paid inference DISABLED by default (`PaidInferenceDisabledError`). Free `/v1/models` allowed.
+  9. NEVER logs, returns, or includes the API key in errors, ledgers, or telemetry.
 """
 
 from __future__ import annotations
@@ -40,32 +37,56 @@ import httpx
 
 MICROUSD_PER_USD = 1_000_000
 DEFAULT_CAMPAIGN_CAP_MICROUSD = 4_000_000  # Exactly $4.00 USD permanent lifetime cap
-DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_PILOT_CAP_MICROUSD = 2_000_000     # Exactly $2.00 USD authorized pilot cap
+DEFAULT_CAMPAIGN_ID = "cap-v4-campaign-2026"
+DEFAULT_PILOT_AUTH_ID = "cap-v4.2-pilot-2026-12-14"
+OFFICIAL_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_SECRET_FILE = Path("/opt/cineca-sandbox/secrets/openai_api_key")
 DEFAULT_LEDGER_DIR = Path("/opt/cineca-sandbox/budget")
 
-PRICING_MANIFEST_VERSION = "2026-12-13-v1"
+PRICING_MANIFEST_VERSION = "2026-12-14-v4.2"
 
 # Immutable versioned pricing manifest: (input_per_1M_usd, cached_input_per_1M_usd, output_per_1M_usd)
 # Models not listed here are REJECTED for paid execution (fail-closed).
+# Note: gpt-5.4-nano is marked deprecated in official OpenAI docs and excluded by default.
 MODEL_PRICING_MANIFEST: dict[str, tuple[Decimal, Decimal, Decimal]] = {
-    "gpt-5.4-mini": (Decimal("0.75"), Decimal("0.075"), Decimal("4.50")),
     "gpt-5.4-mini-2026-03-17": (Decimal("0.75"), Decimal("0.075"), Decimal("4.50")),
+    "gpt-5.4-mini": (Decimal("0.75"), Decimal("0.075"), Decimal("4.50")),
+    "gpt-4.1-mini-2025-04-14": (Decimal("0.40"), Decimal("0.10"), Decimal("1.60")),
     "gpt-4.1-mini": (Decimal("0.40"), Decimal("0.10"), Decimal("1.60")),
     "gpt-4.1-nano": (Decimal("0.10"), Decimal("0.025"), Decimal("0.40")),
+    "gpt-4o-mini-2024-07-18": (Decimal("0.15"), Decimal("0.075"), Decimal("0.60")),
     "gpt-4o-mini": (Decimal("0.15"), Decimal("0.075"), Decimal("0.60")),
     "gpt-4o": (Decimal("2.50"), Decimal("1.25"), Decimal("10.00")),
     "o4-mini": (Decimal("1.10"), Decimal("0.275"), Decimal("4.40")),
     "o3-mini": (Decimal("1.10"), Decimal("0.55"), Decimal("4.40")),
 }
 
+# Model-specific generation parameter compatibility (do not assume temperature is universally supported)
+MODEL_SUPPORTS_TEMPERATURE: dict[str, bool] = {
+    "gpt-5.4-mini-2026-03-17": False,
+    "gpt-5.4-mini": False,
+    "gpt-4.1-mini-2025-04-14": True,
+    "gpt-4.1-mini": True,
+    "gpt-4.1-nano": True,
+    "gpt-4o-mini-2024-07-18": True,
+    "gpt-4o-mini": True,
+    "gpt-4o": True,
+    "o4-mini": False,
+    "o3-mini": False,
+}
+
 
 class BudgetExceededError(RuntimeError):
-    """Raised when settled + pending + new reservation would exceed the permanent cap."""
+    """Raised when settled + pending + new reservation would exceed campaign or pilot cap."""
 
 
 class BudgetLedgerCorruptionError(RuntimeError):
-    """Raised fail-closed when the ledger database is corrupted or tampered with."""
+    """Raised fail-closed when the ledger database is missing, corrupted, relocated, or tampered with."""
+
+
+class BudgetSettlementError(RuntimeError):
+    """Raised when a settlement conflicts with an existing settlement, model, or state transition."""
 
 
 class UnknownModelPricingError(RuntimeError):
@@ -130,14 +151,11 @@ def estimate_cost_microusd(
     in_rate, cached_rate, out_rate = pricing_for_model(model)
     uncached_in = input_tokens - cached_input_tokens
 
-    # Exact microdollars = (tokens * rate_per_1M_usd) since 1M microusd = 1 USD!
-    # Proof: (tokens / 1_000_000) * rate_usd * 1_000_000 = tokens * rate_usd!
     exact_micro = (
         Decimal(uncached_in) * in_rate
         + Decimal(cached_input_tokens) * cached_rate
         + Decimal(completion_tokens) * out_rate
     )
-    # Ceiling to integer microdollars (conservative)
     return int(exact_micro.to_integral_value(rounding="ROUND_CEILING"))
 
 
@@ -146,7 +164,7 @@ def conservative_input_tokens_upper_bound(messages: list[dict[str, str]]) -> int
     Mathematically guaranteed conservative upper bound on BPE input tokens:
     every BPE token consumes >= 1 UTF-8 byte, so total UTF-8 byte length plus
     fixed chat-framing overhead is strictly >= true prompt tokens for English,
-    Persian, JSON, Cypher, and code.
+    Italian, Persian, JSON, Cypher, and code.
     """
     total_bytes = sum(len((m.get("content") or "").encode("utf-8")) + 16 for m in messages)
     return total_bytes + 64
@@ -154,13 +172,21 @@ def conservative_input_tokens_upper_bound(messages: list[dict[str, str]]) -> int
 
 @dataclass
 class BudgetStatus:
+    campaign_id: str
+    pilot_authorization_id: str
     campaign_cap_usd: float
     campaign_cap_microusd: int
+    pilot_cap_usd: float
+    pilot_cap_microusd: int
     settled_microusd: int
     pending_reserved_microusd: int
     committed_microusd: int
+    remaining_campaign_microusd: int
+    remaining_pilot_microusd: int
     remaining_microusd: int
     cumulative_spent_usd: float
+    remaining_campaign_usd: float
+    remaining_pilot_usd: float
     remaining_usd: float
     total_requests: int
     pending_uncertain_count: int
@@ -174,26 +200,85 @@ class BudgetStatus:
 
 class TransactionalBudgetLedger:
     """
-    Durable, multi-process-safe SQLite WAL cumulative campaign budget ledger.
-    Enforces: settled_microusd + pending_reserved_microusd <= campaign_cap_microusd.
+    Durable, multi-process-safe SQLite WAL cumulative campaign + pilot budget ledger.
+    Enforces atomically:
+      1. settled_microusd + pending_reserved_microusd <= campaign_cap_microusd ($4.00)
+      2. pilot_settled_microusd + pilot_pending_reserved_microusd <= pilot_cap_microusd ($2.00)
     """
 
     def __init__(
         self,
         ledger_dir: Path | None = None,
+        *,
         campaign_cap_usd: float = 4.00,
+        pilot_cap_usd: float = 2.00,
+        campaign_id: str = DEFAULT_CAMPAIGN_ID,
+        pilot_authorization_id: str = DEFAULT_PILOT_AUTH_ID,
+        production_mode: bool = False,
+        allow_create: bool = True,
     ) -> None:
         self.ledger_dir = ledger_dir or Path(os.getenv("CAP_BUDGET_DIR", str(DEFAULT_LEDGER_DIR)))
-        self.ledger_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.ledger_dir / "openai_campaign_budget.sqlite3"
-        self.requested_cap_microusd = int(
+        self.identity_path = self.ledger_dir / "campaign_identity.json"
+        self.campaign_id = campaign_id
+        self.pilot_authorization_id = pilot_authorization_id
+        self.production_mode = bool(production_mode)
+
+        self.requested_campaign_cap_microusd = int(
             (Decimal(str(campaign_cap_usd)) * Decimal(MICROUSD_PER_USD)).to_integral_value(rounding="ROUND_FLOOR")
         )
-        if self.requested_cap_microusd <= 0 or self.requested_cap_microusd > DEFAULT_CAMPAIGN_CAP_MICROUSD:
+        self.requested_pilot_cap_microusd = int(
+            (Decimal(str(pilot_cap_usd)) * Decimal(MICROUSD_PER_USD)).to_integral_value(rounding="ROUND_FLOOR")
+        )
+        if (
+            self.requested_campaign_cap_microusd <= 0
+            or self.requested_campaign_cap_microusd > DEFAULT_CAMPAIGN_CAP_MICROUSD
+        ):
             raise BudgetLedgerCorruptionError(
                 f"Campaign cap must be in (0, $4.00]; got {campaign_cap_usd}"
             )
+        if (
+            self.requested_pilot_cap_microusd <= 0
+            or self.requested_pilot_cap_microusd > self.requested_campaign_cap_microusd
+        ):
+            raise BudgetLedgerCorruptionError(
+                f"Pilot cap must be in (0, campaign_cap]; got pilot={pilot_cap_usd}, campaign={campaign_cap_usd}"
+            )
+
+        # Production identity protection: prevent silent fresh DB initialization when missing/relocated
+        if self.production_mode and not allow_create:
+            if not self.db_path.exists() or not self.identity_path.exists():
+                raise BudgetLedgerCorruptionError(
+                    f"Production budget ledger or identity file missing at {self.ledger_dir}; refusing to create fresh ledger."
+                )
+        if self.identity_path.exists() and not self.db_path.exists():
+            raise BudgetLedgerCorruptionError(
+                f"Campaign identity file exists at {self.identity_path} but SQLite ledger is missing; refusing fresh init."
+            )
+
+        self.ledger_dir.mkdir(parents=True, exist_ok=True)
         self._init_and_verify_db()
+
+    @classmethod
+    def initialize_production_ledger(
+        cls,
+        ledger_dir: Path | None = None,
+        *,
+        campaign_cap_usd: float = 4.00,
+        pilot_cap_usd: float = 2.00,
+        campaign_id: str = DEFAULT_CAMPAIGN_ID,
+        pilot_authorization_id: str = DEFAULT_PILOT_AUTH_ID,
+    ) -> "TransactionalBudgetLedger":
+        """Explicitly initialize (or open existing) bound production ledger."""
+        return cls(
+            ledger_dir=ledger_dir,
+            campaign_cap_usd=campaign_cap_usd,
+            pilot_cap_usd=pilot_cap_usd,
+            campaign_id=campaign_id,
+            pilot_authorization_id=pilot_authorization_id,
+            production_mode=True,
+            allow_create=True,
+        )
 
     def _connect(self) -> sqlite3.Connection:
         try:
@@ -215,17 +300,34 @@ class TransactionalBudgetLedger:
                     """
                     CREATE TABLE IF NOT EXISTS campaign_meta (
                         id INTEGER PRIMARY KEY CHECK (id = 1),
+                        campaign_id TEXT NOT NULL,
                         campaign_cap_microusd INTEGER NOT NULL,
+                        pilot_authorization_id TEXT NOT NULL,
+                        pilot_cap_microusd INTEGER NOT NULL,
                         created_utc TEXT NOT NULL,
                         pricing_manifest_version TEXT NOT NULL
                     )
                     """
                 )
+                # Backward-compatible schema upgrade if an older v4.1 table exists
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(campaign_meta)").fetchall()}
+                if "campaign_id" not in cols:
+                    conn.execute(f"ALTER TABLE campaign_meta ADD COLUMN campaign_id TEXT NOT NULL DEFAULT '{DEFAULT_CAMPAIGN_ID}'")
+                if "pilot_authorization_id" not in cols:
+                    conn.execute(
+                        f"ALTER TABLE campaign_meta ADD COLUMN pilot_authorization_id TEXT NOT NULL DEFAULT '{DEFAULT_PILOT_AUTH_ID}'"
+                    )
+                if "pilot_cap_microusd" not in cols:
+                    conn.execute(
+                        f"ALTER TABLE campaign_meta ADD COLUMN pilot_cap_microusd INTEGER NOT NULL DEFAULT {DEFAULT_PILOT_CAP_MICROUSD}"
+                    )
+
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS reservations (
                         reservation_id TEXT PRIMARY KEY,
                         attempt_id TEXT NOT NULL UNIQUE,
+                        pilot_authorization_id TEXT NOT NULL DEFAULT '',
                         model TEXT NOT NULL,
                         endpoint TEXT NOT NULL,
                         retry_attempt INTEGER NOT NULL,
@@ -244,26 +346,87 @@ class TransactionalBudgetLedger:
                     )
                     """
                 )
-                row = conn.execute("SELECT campaign_cap_microusd FROM campaign_meta WHERE id = 1").fetchone()
+                rcols = {r[1] for r in conn.execute("PRAGMA table_info(reservations)").fetchall()}
+                if "pilot_authorization_id" not in rcols:
+                    conn.execute(
+                        f"ALTER TABLE reservations ADD COLUMN pilot_authorization_id TEXT NOT NULL DEFAULT '{DEFAULT_PILOT_AUTH_ID}'"
+                    )
+
+                row = conn.execute(
+                    "SELECT campaign_id, campaign_cap_microusd, pilot_authorization_id, pilot_cap_microusd "
+                    "FROM campaign_meta WHERE id = 1"
+                ).fetchone()
                 if row is None:
                     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     conn.execute(
-                        "INSERT INTO campaign_meta (id, campaign_cap_microusd, created_utc, pricing_manifest_version) VALUES (1, ?, ?, ?)",
-                        (self.requested_cap_microusd, now, PRICING_MANIFEST_VERSION),
+                        """
+                        INSERT INTO campaign_meta (
+                            id, campaign_id, campaign_cap_microusd,
+                            pilot_authorization_id, pilot_cap_microusd,
+                            created_utc, pricing_manifest_version
+                        ) VALUES (1, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            self.campaign_id,
+                            self.requested_campaign_cap_microusd,
+                            self.pilot_authorization_id,
+                            self.requested_pilot_cap_microusd,
+                            now,
+                            PRICING_MANIFEST_VERSION,
+                        ),
                     )
-                    self.campaign_cap_microusd = self.requested_cap_microusd
+                    self.campaign_cap_microusd = self.requested_campaign_cap_microusd
+                    self.pilot_cap_microusd = self.requested_pilot_cap_microusd
+                    # Persist bound campaign identity sentinel
+                    self.identity_path.write_text(
+                        json.dumps(
+                            {
+                                "campaign_id": self.campaign_id,
+                                "campaign_cap_microusd": self.campaign_cap_microusd,
+                                "pilot_authorization_id": self.pilot_authorization_id,
+                                "pilot_cap_microusd": self.pilot_cap_microusd,
+                                "created_utc": now,
+                            },
+                            indent=2,
+                        ),
+                        encoding="utf-8",
+                    )
                 else:
-                    stored_cap = int(row[0])
-                    if stored_cap > DEFAULT_CAMPAIGN_CAP_MICROUSD or stored_cap <= 0:
+                    stored_cid, stored_ccap, stored_pid, stored_pcap = (
+                        str(row[0]),
+                        int(row[1]),
+                        str(row[2]),
+                        int(row[3]),
+                    )
+                    if stored_ccap > DEFAULT_CAMPAIGN_CAP_MICROUSD or stored_ccap <= 0:
                         conn.execute("ROLLBACK")
-                        raise BudgetLedgerCorruptionError(f"Tampered campaign_cap_microusd={stored_cap}")
-                    if self.requested_cap_microusd > stored_cap:
+                        raise BudgetLedgerCorruptionError(f"Tampered campaign_cap_microusd={stored_ccap}")
+                    if stored_pcap > stored_ccap or stored_pcap <= 0:
+                        conn.execute("ROLLBACK")
+                        raise BudgetLedgerCorruptionError(f"Tampered pilot_cap_microusd={stored_pcap}")
+                    if stored_cid != self.campaign_id:
                         conn.execute("ROLLBACK")
                         raise BudgetLedgerCorruptionError(
-                            f"Refusing to raise immutable campaign cap from {stored_cap} to {self.requested_cap_microusd} microusd"
+                            f"Campaign identity mismatch: ledger={stored_cid!r} != requested={self.campaign_id!r}"
                         )
-                    # Allow tightening cap only; permanent cap never increases
-                    self.campaign_cap_microusd = min(stored_cap, self.requested_cap_microusd)
+                    if self.requested_campaign_cap_microusd > stored_ccap:
+                        conn.execute("ROLLBACK")
+                        raise BudgetLedgerCorruptionError(
+                            f"Refusing to raise immutable campaign cap from {stored_ccap} to {self.requested_campaign_cap_microusd}"
+                        )
+                    if self.requested_pilot_cap_microusd > stored_pcap:
+                        conn.execute("ROLLBACK")
+                        raise BudgetLedgerCorruptionError(
+                            f"Refusing to raise persistent pilot cap from {stored_pcap} to {self.requested_pilot_cap_microusd}"
+                        )
+                    if self.identity_path.exists():
+                        ident = json.loads(self.identity_path.read_text(encoding="utf-8"))
+                        if ident.get("campaign_id") != stored_cid:
+                            conn.execute("ROLLBACK")
+                            raise BudgetLedgerCorruptionError("campaign_identity.json mismatch with SQLite ledger")
+                    self.campaign_cap_microusd = min(stored_ccap, self.requested_campaign_cap_microusd)
+                    self.pilot_cap_microusd = min(stored_pcap, self.requested_pilot_cap_microusd)
+                    self.pilot_authorization_id = stored_pid
                 conn.execute("COMMIT")
         except BudgetLedgerCorruptionError:
             raise
@@ -281,6 +444,19 @@ class TransactionalBudgetLedger:
         ).fetchone()
         return int(row[0]), int(row[1])
 
+    def _pilot_totals_in_tx(self, conn: sqlite3.Connection) -> tuple[int, int]:
+        row = conn.execute(
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN settled_microusd ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status IN ('PENDING', 'PENDING_UNCERTAIN') THEN reserved_microusd ELSE 0 END), 0)
+            FROM reservations
+            WHERE pilot_authorization_id = ?
+            """,
+            (self.pilot_authorization_id,),
+        ).fetchone()
+        return int(row[0]), int(row[1])
+
     def reserve(
         self,
         *,
@@ -289,7 +465,7 @@ class TransactionalBudgetLedger:
         worst_case_microusd: int,
         retry_attempt: int = 0,
     ) -> tuple[str, str]:
-        """Atomically reserve worst-case microdollars BEFORE dispatching any network request."""
+        """Atomically reserve worst-case microdollars against BOTH campaign and pilot caps."""
         if worst_case_microusd <= 0:
             raise ValueError("worst_case_microusd must be positive")
         res_id = f"res_{uuid.uuid4().hex}"
@@ -307,14 +483,34 @@ class TransactionalBudgetLedger:
                         f"pending=${pending / MICROUSD_PER_USD:.6f}, "
                         f"requested=${worst_case_microusd / MICROUSD_PER_USD:.6f}."
                     )
+                p_settled, p_pending = self._pilot_totals_in_tx(conn)
+                if p_settled + p_pending + worst_case_microusd > self.pilot_cap_microusd:
+                    conn.execute("ROLLBACK")
+                    raise BudgetExceededError(
+                        f"Persistent pilot cap (${self.pilot_cap_microusd / MICROUSD_PER_USD:.2f}) exceeded: "
+                        f"pilot_settled=${p_settled / MICROUSD_PER_USD:.6f}, "
+                        f"pilot_pending=${p_pending / MICROUSD_PER_USD:.6f}, "
+                        f"requested=${worst_case_microusd / MICROUSD_PER_USD:.6f}."
+                    )
                 conn.execute(
                     """
                     INSERT INTO reservations (
-                        reservation_id, attempt_id, model, endpoint, retry_attempt,
+                        reservation_id, attempt_id, pilot_authorization_id,
+                        model, endpoint, retry_attempt,
                         reserved_microusd, status, created_utc, updated_utc
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
                     """,
-                    (res_id, att_id, model, endpoint, retry_attempt, worst_case_microusd, now, now),
+                    (
+                        res_id,
+                        att_id,
+                        self.pilot_authorization_id,
+                        model,
+                        endpoint,
+                        retry_attempt,
+                        worst_case_microusd,
+                        now,
+                        now,
+                    ),
                 )
                 conn.execute("COMMIT")
             return res_id, att_id
@@ -335,6 +531,7 @@ class TransactionalBudgetLedger:
         request_id: str = "",
         model: str,
     ) -> dict[str, Any]:
+        """Immutable, idempotent settlement. Never silently overwrites prior cost evidence."""
         actual_micro = estimate_cost_microusd(
             model,
             input_tokens,
@@ -345,6 +542,62 @@ class TransactionalBudgetLedger:
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """
+                SELECT model, status, reserved_microusd, settled_microusd,
+                       input_tokens, cached_input_tokens, completion_tokens, reasoning_tokens,
+                       http_status, request_id
+                FROM reservations WHERE reservation_id = ?
+                """,
+                (reservation_id,),
+            ).fetchone()
+            if row is None:
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(f"Unknown reservation_id: {reservation_id!r}")
+
+            r_model, r_status, r_reserved, r_settled, r_in, r_cached, r_comp, r_reason, r_http, r_reqid = row
+            if r_model != model:
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(
+                    f"Model mismatch on settlement for {reservation_id}: reserved={r_model!r} != settled={model!r}"
+                )
+            if r_status == "SETTLED":
+                # Idempotent only if every settled field matches identically
+                if (
+                    r_settled == actual_micro
+                    and r_in == input_tokens
+                    and r_cached == cached_input_tokens
+                    and r_comp == completion_tokens
+                    and r_reason == reasoning_tokens
+                    and r_http == http_status
+                ):
+                    conn.execute("COMMIT")
+                    return {
+                        "reservation_id": reservation_id,
+                        "model": model,
+                        "input_tokens": input_tokens,
+                        "cached_input_tokens": cached_input_tokens,
+                        "completion_tokens": completion_tokens,
+                        "reasoning_tokens": reasoning_tokens,
+                        "settled_microusd": actual_micro,
+                        "cost_usd": round(actual_micro / MICROUSD_PER_USD, 6),
+                        "http_status": http_status,
+                        "request_id": r_reqid,
+                        "idempotent_replay": True,
+                    }
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(
+                    f"Conflicting re-settlement rejected for already-settled reservation {reservation_id}: "
+                    f"existing={r_settled} microusd vs new={actual_micro} microusd"
+                )
+            if r_status not in ("PENDING", "PENDING_UNCERTAIN"):
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(f"Invalid reservation state transition from {r_status!r} to SETTLED")
+
+            note = ""
+            if actual_micro > int(r_reserved):
+                note = f"actual_exceeded_reservation:{actual_micro}>{r_reserved}"
+
             conn.execute(
                 """
                 UPDATE reservations
@@ -356,6 +609,7 @@ class TransactionalBudgetLedger:
                     reasoning_tokens = ?,
                     http_status = ?,
                     request_id = ?,
+                    note = CASE WHEN ? != '' THEN ? ELSE note END,
                     updated_utc = ?
                 WHERE reservation_id = ?
                 """,
@@ -367,6 +621,8 @@ class TransactionalBudgetLedger:
                     reasoning_tokens,
                     http_status,
                     request_id,
+                    note,
+                    note,
                     now,
                     reservation_id,
                 ),
@@ -383,6 +639,7 @@ class TransactionalBudgetLedger:
             "cost_usd": round(actual_micro / MICROUSD_PER_USD, 6),
             "http_status": http_status,
             "request_id": request_id,
+            "idempotent_replay": False,
         }
 
     def mark_uncertain(self, reservation_id: str, *, note: str, http_status: int | None = None) -> None:
@@ -390,6 +647,13 @@ class TransactionalBudgetLedger:
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT status FROM reservations WHERE reservation_id = ?", (reservation_id,)).fetchone()
+            if row is None:
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(f"Unknown reservation_id: {reservation_id!r}")
+            if row[0] == "SETTLED":
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(f"Cannot mark already-settled reservation {reservation_id} uncertain")
             conn.execute(
                 """
                 UPDATE reservations
@@ -408,6 +672,13 @@ class TransactionalBudgetLedger:
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT status FROM reservations WHERE reservation_id = ?", (reservation_id,)).fetchone()
+            if row is None:
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(f"Unknown reservation_id: {reservation_id!r}")
+            if row[0] == "SETTLED":
+                conn.execute("ROLLBACK")
+                raise BudgetSettlementError(f"Cannot overwrite already-settled reservation {reservation_id}")
             conn.execute(
                 """
                 UPDATE reservations
@@ -425,6 +696,7 @@ class TransactionalBudgetLedger:
     def status(self, paid_inference_enabled: bool = False) -> BudgetStatus:
         with self._connect() as conn:
             settled, pending = self._totals_in_tx(conn)
+            p_settled, p_pending = self._pilot_totals_in_tx(conn)
             row = conn.execute(
                 """
                 SELECT
@@ -438,16 +710,27 @@ class TransactionalBudgetLedger:
                 """
             ).fetchone()
         committed = settled + pending
-        remaining = max(0, self.campaign_cap_microusd - committed)
+        p_committed = p_settled + p_pending
+        rem_campaign = max(0, self.campaign_cap_microusd - committed)
+        rem_pilot = max(0, self.pilot_cap_microusd - p_committed)
+        rem_effective = min(rem_campaign, rem_pilot)
         return BudgetStatus(
+            campaign_id=self.campaign_id,
+            pilot_authorization_id=self.pilot_authorization_id,
             campaign_cap_usd=round(self.campaign_cap_microusd / MICROUSD_PER_USD, 6),
             campaign_cap_microusd=self.campaign_cap_microusd,
+            pilot_cap_usd=round(self.pilot_cap_microusd / MICROUSD_PER_USD, 6),
+            pilot_cap_microusd=self.pilot_cap_microusd,
             settled_microusd=settled,
             pending_reserved_microusd=pending,
             committed_microusd=committed,
-            remaining_microusd=remaining,
+            remaining_campaign_microusd=rem_campaign,
+            remaining_pilot_microusd=rem_pilot,
+            remaining_microusd=rem_effective,
             cumulative_spent_usd=round(committed / MICROUSD_PER_USD, 6),
-            remaining_usd=round(remaining / MICROUSD_PER_USD, 6),
+            remaining_campaign_usd=round(rem_campaign / MICROUSD_PER_USD, 6),
+            remaining_pilot_usd=round(rem_pilot / MICROUSD_PER_USD, 6),
+            remaining_usd=round(rem_effective / MICROUSD_PER_USD, 6),
             total_requests=int(row[0]),
             pending_uncertain_count=int(row[1]),
             total_retries=int(row[2]),
@@ -461,10 +744,10 @@ class TransactionalBudgetLedger:
 
 class GovernedOpenAIResearchClient:
     """
-    Governed OpenAI research client bound to https://api.openai.com/v1 with:
+    Governed OpenAI research client strictly bound to https://api.openai.com/v1 with:
       - Paid inference OFF by default (free /v1/models discovery allowed)
-      - Transactional SQLite hard $4.00 cumulative campaign cap (no monthly resets)
-      - Exact reasoning-token accounting & fail-closed timeout reservations
+      - Dual persistent SQLite hard caps ($4.00 campaign / $2.00 pilot, no monthly resets)
+      - Immutable settlement, exact reasoning-token accounting & fail-closed timeout reservations
     """
 
     def __init__(
@@ -473,15 +756,33 @@ class GovernedOpenAIResearchClient:
         secret_file: Path | None = None,
         ledger_dir: Path | None = None,
         campaign_cap_usd: float = 4.00,
+        pilot_cap_usd: float = 2.00,
         allow_paid_inference: bool = False,
-        base_url: str = DEFAULT_OPENAI_BASE_URL,
+        base_url: str = OFFICIAL_OPENAI_BASE_URL,
         transport: httpx.BaseTransport | None = None,
+        production_mode: bool = False,
+        allow_create: bool = True,
     ) -> None:
+        normalized_url = base_url.rstrip("/")
+        if transport is None and normalized_url != OFFICIAL_OPENAI_BASE_URL:
+            raise ValueError(
+                f"Production OpenAI client is restricted to {OFFICIAL_OPENAI_BASE_URL}; got {normalized_url!r}"
+            )
         self.secret_file = secret_file
-        self.ledger = TransactionalBudgetLedger(ledger_dir=ledger_dir, campaign_cap_usd=campaign_cap_usd)
+        self.ledger = TransactionalBudgetLedger(
+            ledger_dir=ledger_dir,
+            campaign_cap_usd=campaign_cap_usd,
+            pilot_cap_usd=pilot_cap_usd,
+            production_mode=production_mode,
+            allow_create=allow_create,
+        )
         self.allow_paid_inference = bool(allow_paid_inference)
-        self.base_url = base_url.rstrip("/")
+        self.base_url = normalized_url
         self._transport = transport
+
+    def disable_paid_inference(self) -> None:
+        """Explicitly disable paid inference (e.g., at the end of a pilot run)."""
+        self.allow_paid_inference = False
 
     def _is_paid_authorized(self) -> bool:
         return self.allow_paid_inference and os.getenv("CAP_PAID_INFERENCE_AUTHORIZED") == "1"
@@ -517,7 +818,7 @@ class GovernedOpenAIResearchClient:
         model: str,
         messages: list[dict[str, str]],
         max_completion_tokens: int = 256,
-        temperature: float = 0.0,
+        temperature: float | None = None,
         max_retries: int = 1,
         timeout_s: float = 60.0,
     ) -> dict[str, Any]:
@@ -542,12 +843,12 @@ class GovernedOpenAIResearchClient:
             "model": model,
             "messages": messages,
             "max_completion_tokens": max_completion_tokens,
-            "temperature": temperature,
         }
+        if temperature is not None and MODEL_SUPPORTS_TEMPERATURE.get(model, False):
+            payload["temperature"] = temperature
 
         last_err: Exception | None = None
         for attempt in range(max_retries + 1):
-            # Atomic persistent reservation BEFORE network dispatch
             res_id, _att_id = self.ledger.reserve(
                 model=model,
                 endpoint="/v1/chat/completions",
@@ -559,7 +860,6 @@ class GovernedOpenAIResearchClient:
                 with httpx.Client(timeout=timeout_s, transport=self._transport) as client:
                     resp = client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
-                # Uncertain provider billing: KEEP reservation locked as PENDING_UNCERTAIN!
                 self.ledger.mark_uncertain(res_id, note=f"transport_or_timeout:{type(exc).__name__}")
                 last_err = exc
                 continue
@@ -579,6 +879,7 @@ class GovernedOpenAIResearchClient:
                     cached_tok = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0))
                     reason_tok = int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0))
                     content = body["choices"][0]["message"]["content"]
+                    returned_model = str(body.get("model") or model)
                 except Exception as exc:
                     if not isinstance(exc, RuntimeError):
                         self.ledger.mark_uncertain(res_id, note=f"malformed_200_body:{type(exc).__name__}", http_status=200)
@@ -596,6 +897,7 @@ class GovernedOpenAIResearchClient:
                 )
                 return {
                     "content": content,
+                    "returned_model": returned_model,
                     "latency_ms": elapsed_ms,
                     "usage_record": rec,
                     "budget": self.ledger.status(self._is_paid_authorized()).__dict__,
@@ -606,7 +908,6 @@ class GovernedOpenAIResearchClient:
                     res_id, http_status=resp.status_code, note=f"http_{resp.status_code}_rejected"
                 )
             else:
-                # 5xx may have incurred partial/ambiguous billing -> keep locked as PENDING_UNCERTAIN
                 self.ledger.mark_uncertain(res_id, note=f"http_{resp.status_code}_ambiguous", http_status=resp.status_code)
             last_err = RuntimeError(f"OpenAI HTTP {resp.status_code} on attempt {attempt}")
 

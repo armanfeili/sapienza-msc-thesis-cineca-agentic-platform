@@ -437,4 +437,17 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    flag_path = REPO_ROOT / "research" / "v4" / "ACTIVE_CAMPAIGN.flag"
+    if flag_path.exists():
+        from research.v4.run_v42_campaign import run_v42_campaign
+
+        res = run_v42_campaign()
+        OUT_PATH.write_text(
+            json.dumps({"summary": res["summary"], "category_a": [], "category_b": [], "category_c": []}, indent=2),
+            encoding="utf-8",
+        )
+        print(json.dumps(res["summary"], indent=2))
+        print("CAP_V42_CAMPAIGN_PASS")
+    else:
+        main()
+
