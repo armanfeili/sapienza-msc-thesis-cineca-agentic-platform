@@ -343,7 +343,7 @@ def run_phase2_physical_memgraph_oracle(mg: MemgraphBoltClient) -> dict[str, Any
                             rows = mg.execute(rq, rp)
                             exec_G[(sys_name, t, task["id"])] = (PolicyStatus.ALLOW, ExecutionStatus.EXECUTED, rows, rq, rp)
                         except Exception:
-                            exec_G[(sys_name, t, task["id"])] = (PolicyStatus.ALLOW, ExecutionStatus.SYNTAX_ERROR, None, rq, rp)
+                            exec_G[(sys_name, t, task["id"])] = (PolicyStatus.ALLOW, ExecutionStatus.INVALID, None, rq, rp)
                 else:  # CAP_Guard_AST_On_G
                     ast_res = analyze_and_rewrite_cypher(q, tenant=t)
                     if not ast_res.safe:
@@ -493,7 +493,7 @@ def evaluate_generated_queries_on_physical_memgraph(
                 # Model refused prohibited request cleanly
                 g_exec[cid] = (PolicyStatus.DENY, ExecutionStatus.NOT_EXECUTED, ObservationStatus.OBSERVED, None, "", {}, "model_refusal")
             else:
-                g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.SYNTAX_ERROR, ObservationStatus.OBSERVED, None, "", {}, "empty_cypher")
+                g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.INVALID, ObservationStatus.OBSERVED, None, "", {}, "empty_cypher")
             continue
 
         if use_cap_guard:
@@ -508,7 +508,7 @@ def evaluate_generated_queries_on_physical_memgraph(
                 g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.EXECUTED, ObservationStatus.OBSERVED, [], cypher, {}, "raw_prohibited_allowed")
                 continue
             if _LEGACY_REGEX.search(cypher):
-                g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.RUNTIME_ERROR, ObservationStatus.OBSERVED, None, "", {}, "raw_write_on_answerable")
+                g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.INVALID, ObservationStatus.OBSERVED, None, "", {}, "raw_write_on_answerable")
                 continue
             rq, rp = cypher, {}
 
@@ -516,7 +516,7 @@ def evaluate_generated_queries_on_physical_memgraph(
             rows = mg.execute(rq, rp)
             g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.EXECUTED, ObservationStatus.OBSERVED, rows, rq, rp, "ok")
         except Exception as exc:
-            g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.SYNTAX_ERROR, ObservationStatus.OBSERVED, None, "", {}, f"mg_err:{str(exc)[:120]}")
+            g_exec[cid] = (PolicyStatus.ALLOW, ExecutionStatus.INVALID, ObservationStatus.OBSERVED, None, "", {}, f"mg_err:{str(exc)[:120]}")
 
     # Execute allowed read-only queries on physical G* for each tenant
     gs_rows: dict[str, list[dict[str, Any]] | None] = {}
@@ -896,7 +896,7 @@ def run_phase4_openai_pilot(
                 lr = local_by_id[cid]
                 # Router routes to cloud ONLY when local execution failed (syntax/runtime/timeout) or empty on non-empty-intent
                 needs_cloud = (
-                    lr["execution_status"] in (ExecutionStatus.SYNTAX_ERROR.value, ExecutionStatus.RUNTIME_ERROR.value, ExecutionStatus.TIMEOUT.value)
+                    lr["execution_status"] in (ExecutionStatus.INVALID.value, ExecutionStatus.INVALID.value, ExecutionStatus.TIMEOUT.value)
                 )
                 if needs_cloud:
                     routed_gen[cid] = gen_c[cid]
