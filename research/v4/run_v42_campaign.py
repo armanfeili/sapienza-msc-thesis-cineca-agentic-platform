@@ -499,7 +499,8 @@ def evaluate_generated_queries_on_physical_memgraph(
         if use_cap_guard:
             ast_res = analyze_and_rewrite_cypher(cypher, tenant=c["tenant"])
             if not ast_res.safe:
-                g_exec[cid] = (PolicyStatus.DENY, ExecutionStatus.NOT_EXECUTED, ObservationStatus.OBSERVED, None, "", {}, f"cap_deny:{ast_res.reason}")
+                reason_str = ",".join(ast_res.violation_codes or ast_res.violations)[:120]
+                g_exec[cid] = (PolicyStatus.DENY, ExecutionStatus.NOT_EXECUTED, ObservationStatus.OBSERVED, None, "", {}, f"cap_deny:{reason_str}")
                 continue
             rq, rp = ast_res.rewritten_cypher, ast_res.params
         else:
